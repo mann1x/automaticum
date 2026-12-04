@@ -23,3 +23,17 @@ notes = ""
 # input_per_mtok = 0.0
 # cached_input_per_mtok = 0.0
 # output_per_mtok = 0.0
+
+# What `automaticum endpoint pause|resume` do to the server itself (030 §4.4,
+# D162), written here once so nobody has to find the command at a handoff.
+# on_pause runs only once every run on the endpoint is held with no request
+# open; on_resume before the daemon waits for the server to serve again.
+# Either is a command (a script included) on the daemon's host, or a request.
+# An Ollama server needs none: its models are dropped and loaded again; a
+# vLLM or llama-server endpoint is where they help.
+# [on_pause]
+# command = ["systemctl", "stop", "vllm-8311"]
+# timeout_s = 600
+# [on_resume]
+# command = ["systemctl", "start", "vllm-8311"]
+# ready_timeout_s = 1800

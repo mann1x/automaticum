@@ -1755,6 +1755,39 @@
       "related_bugs": [],
       "occurrences": 1,
       "last_seen": "2026-12-04T14:30:00+01:00"
+    },
+    {
+      "id": "bug-101",
+      "timestamp": "2026-12-04T18:20:00+01:00",
+      "error_message": "TestEndpointPause: held run shows Pausing:true with Held:true; released run still Held:true",
+      "file": "internal/daemon/endpointpause_test.go",
+      "root_cause": "the test decoded several GET /v1/runs answers into one RunView; omitempty fields absent from a later answer kept the earlier values",
+      "fix": "a fresh RunView before each decode",
+      "tags": [
+        "test",
+        "json",
+        "omitempty",
+        "daemon"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-12-04T18:20:00+01:00"
+    },
+    {
+      "id": "bug-102",
+      "timestamp": "2026-12-04T18:25:00+01:00",
+      "error_message": "TestRunHook: timeout error 'it did not end within 1.0s' did not contain 'within 1s'",
+      "file": "internal/daemon/endpointpause_test.go",
+      "root_cause": "human.Duration writes seconds below a minute with one decimal",
+      "fix": "assert on 'did not end within' only",
+      "tags": [
+        "test",
+        "human",
+        "duration"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-12-04T18:25:00+01:00"
     }
   ]
 }

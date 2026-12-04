@@ -17,6 +17,8 @@ const (
 	miniBuildV1 = "version=4.100.73\nsha=111111111\ndirty=0\nmodel=model-f:q4\nendpoint=" + fixtureEndpoint + "\nmode=native max_changes=3 max_tx=6 run_timeout=21600s\narm=oracle atomic=auto\noracle=node run_game.js page.html expect=\"ok\":\\s*true\n"
 	miniBuildV2 = "version=4.100.98\nsha=222222222\ndirty=0\nmodel=model-f:q4\nendpoint=" + fixtureEndpoint + "\nmode=native max_changes=6 max_tx=6 run_timeout=7200s\narm=oracle atomic=auto\noracle=node run_game.js page.html expect=\"ok\":\\s*true.*\"reached_playing\":\\s*true\noracle_sha=0123456789abcdef\n"
 	miniBuildV3 = "version=4.100.220\nsha=444444444\ndirty=0\nmodel=model-f:q4\nendpoint=" + fixtureEndpoint + "\nmode=native max_changes=6 max_tx=6 run_timeout=7200s\narm=manual atomic=off\noracle=none expect=\noracle_version=v3 pinned=0123456789ab\n"
+	// Task version 4 (D161): the build file names oracle v6.
+	miniBuildV6 = "version=4.100.220\nsha=444444444\ndirty=0\nmodel=model-f:q4\nendpoint=" + fixtureEndpoint + "\nmode=native max_changes=6 max_tx=6 run_timeout=7200s\narm=manual atomic=off\noracle=none expect=\noracle_version=v6 pinned=0123456789ab\n"
 	// A manual arm: the build file gives no oracle pattern.
 	miniBuildManual = "version=4.100.135\nsha=333333333\ndirty=0\nmodel=model-f:q4\nendpoint=" + fixtureEndpoint + "\nmode=native max_changes=6 max_tx=6 run_timeout=7200s\narm=manual atomic=off\noracle=none expect=\noracle_sha=0123456789abcdef\n"
 )
@@ -38,11 +40,13 @@ func miniRun(t *testing.T, root, dir, build, exit string, more map[string]string
 // mainBuild returns a build file that fits the task version a run id falls
 // in on the main lane.
 func mainBuild(id string) string {
-	switch TaskVersionFor(id, DefaultTaskV2From, DefaultTaskV3From) {
+	switch TaskVersionFor(id, DefaultTaskV2From, DefaultTaskV3From, DefaultTaskV4From) {
 	case 1:
 		return miniBuildV1
 	case 2:
 		return miniBuildV2
+	case 4:
+		return miniBuildV6
 	}
 	return miniBuildV3
 }

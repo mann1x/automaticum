@@ -687,8 +687,7 @@ func parseLanes(list string) []Lane {
 // The numbers asserted here were taken from the corpus on 2026-12-04
 // (first pinned 2026-10-13; the old harness has since added 25 native runs
 // and 3 discarded ones, run 0433 onward, whose build.txt says
-// oracle_version "v6", a generation 100 §3 does not name: the import files
-// them under task version 3 and reports each as inconsistent). The old
+// oracle_version "v6": task version 4 from run 0433, D161). The old
 // harness is paused, not retired: if it runs again they will move, and the
 // verdict-file check at the end is the part that must keep holding.
 func TestRealCorpusDryRun(t *testing.T) {
@@ -818,6 +817,22 @@ func TestRealCorpusDryRun(t *testing.T) {
 	}
 	if perLane[MainLane] != 502 {
 		t.Errorf("%d runs in the main lane", perLane[MainLane])
+	}
+	// Task version 4 (D161): the 28 runs whose build file names oracle v6,
+	// run 0433 on, and no run whose build file disagrees with its version.
+	v4 := 0
+	for _, r := range rep.Runs {
+		if r.Lane == MainLane && r.TaskVersion == 4 {
+			v4++
+		}
+	}
+	if v4 != 28 {
+		t.Errorf("%d runs of the main lane under task version 4, want 28", v4)
+	}
+	for _, s := range rep.Inconsistencies {
+		if strings.Contains(s, "oracle_version") {
+			t.Errorf("inconsistent: %s", s)
+		}
 	}
 	if len(lanes) == 0 {
 		if rep.InvalidStale != 0 {

@@ -155,6 +155,9 @@ type Daemon struct {
 	loaded     time.Time
 	restart    []string
 	watching   bool
+	// readyEvery is how often a resume asks the server whether it serves
+	// again; zero is five seconds (tests set it shorter).
+	readyEvery time.Duration
 }
 
 // flight is a run in flight on a lane.
@@ -173,8 +176,12 @@ type flight struct {
 	subs   map[chan []byte]struct{}
 	closed bool
 	// held is true while the runner says the run is held between two
-	// requests.
-	held bool
+	// requests, since heldSince; asked while a hold is asked for and the
+	// runner has not reached it (the request being answered finishes
+	// first).
+	held      bool
+	heldSince time.Time
+	asked     bool
 	// armed is the arm as the run read it when it started.
 	armed runArm
 }
@@ -184,6 +191,20 @@ func (f *flight) holding() (held, over bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.held, f.closed
+}
+
+// holdState is what a client is shown of a run's hold: held since when, or
+// asked to hold and not there yet (pausing).
+func (f *flight) holdState() (held bool, since time.Time, pausing bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.held, f.heldSince, f.asked && !f.held
+}
+
+func (f *flight) setAsked(v bool) {
+	f.mu.Lock()
+	f.asked = v
+	f.mu.Unlock()
 }
 
 // What a flight keeps for clients that attach late.
@@ -200,9 +221,9 @@ func (f *flight) add(line []byte) {
 	if bytes.Contains(line, []byte(`"k":"runner"`)) {
 		switch {
 		case bytes.Contains(line, []byte(`"note":"held"`)):
-			f.held = true
+			f.held, f.heldSince, f.asked = true, time.Now(), false
 		case bytes.Contains(line, []byte(`"note":"released"`)):
-			f.held = false
+			f.held, f.heldSince = false, time.Time{}
 		}
 	}
 	for len(f.lines) > maxFlightLines || (f.bytes > maxFlightBytes && len(f.lines) > 1) {
@@ -492,6 +513,7 @@ func (d *Daemon) Drain() {
 	d.mu.Lock()
 	d.draining = true
 	d.mu.Unlock()
+	d.resumePausedForDrain()
 	d.releaseHeld()
 	d.poke()
 }
@@ -643,6 +665,10 @@ func (d *Daemon) endpointFull(it store.QueueItem) (string, string) {
 	if ep == nil {
 		// Waiting, not SKIPPED: the endpoint may be added by a reload.
 		return arm.Endpoint, fmt.Sprintf("endpoint %s is not in the configuration", arm.Endpoint)
+	}
+	if why := d.endpointPaused(arm.Endpoint); why != "" {
+		// Waiting: `endpoint resume` lets it start (D162).
+		return arm.Endpoint, why
 	}
 	if ep.Cell || ep.Capacity < 1 {
 		return arm.Endpoint, ""

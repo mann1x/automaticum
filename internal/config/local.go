@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -295,10 +296,116 @@ type Endpoint struct {
 	// port, the Docker bridge's gateway, and forwards each connection to
 	// it (030 §4.3). Empty: base_url is the server's own address.
 	ForwardTo string `toml:"forward_to"`
+	// OnPause and OnResume are what `automaticum endpoint pause` and
+	// `endpoint resume` do to the server itself (D162), as the installation
+	// writes them when it sets the endpoint up: a command or a script on
+	// the daemon's host, or an HTTP request. OnPause runs only once every
+	// run on the endpoint is held with no request open; OnResume runs
+	// before the server is asked whether it serves again and the runs are
+	// let go. Nil: the operator frees and restarts the server.
+	OnPause  *Hook `toml:"on_pause"`
+	OnResume *Hook `toml:"on_resume"`
 	// Cell marks the endpoint of a mode C cell: the caller serves the
 	// model there and automaticum never loads or unloads anything on it
 	// (065 §2).
 	Cell bool `toml:"-"`
+}
+
+// Hook is an endpoint's [on_pause] or [on_resume] table (D162): exactly one
+// of a command (an argv run on the daemon's host, which may be a script)
+// and an HTTP request.
+type Hook struct {
+	// Command is run without a shell; ["sh", "-c", "..."] gives one. Its
+	// environment adds AUTOMATICUM_ENDPOINT, AUTOMATICUM_HOOK (pause or
+	// resume) and AUTOMATICUM_BASE_URL. Exit 0 is success.
+	Command []string `toml:"command"`
+	// URL, Method (POST unless stated), Body and Headers make the request;
+	// an answer of 2xx is success.
+	URL     string            `toml:"url"`
+	Method  string            `toml:"method"`
+	Body    string            `toml:"body"`
+	Headers map[string]string `toml:"headers"`
+	// TimeoutS bounds the command or the request (default
+	// DefaultHookTimeoutS); one that does not end in time has failed.
+	TimeoutS int `toml:"timeout_s"`
+	// ReadyTimeoutS, on [on_resume] only, bounds the wait after the hook for
+	// the server to serve the held runs' models again (default
+	// DefaultReadyTimeoutS).
+	ReadyTimeoutS int `toml:"ready_timeout_s"`
+}
+
+// The hooks' defaults (D162): an installation states its own where a
+// server takes longer to stop or to load.
+const (
+	DefaultHookTimeoutS  = 600
+	DefaultReadyTimeoutS = 1800
+)
+
+// Timeout is how long the hook may take.
+func (h *Hook) Timeout() time.Duration {
+	if h == nil || h.TimeoutS == 0 {
+		return DefaultHookTimeoutS * time.Second
+	}
+	return time.Duration(h.TimeoutS) * time.Second
+}
+
+// ReadyTimeout is how long a resume waits for the server after the hook.
+func (h *Hook) ReadyTimeout() time.Duration {
+	if h == nil || h.ReadyTimeoutS == 0 {
+		return DefaultReadyTimeoutS * time.Second
+	}
+	return time.Duration(h.ReadyTimeoutS) * time.Second
+}
+
+// Describe says what the hook does, for a person.
+func (h *Hook) Describe() string {
+	if h == nil {
+		return "none"
+	}
+	if len(h.Command) > 0 {
+		return strings.Join(h.Command, " ")
+	}
+	m := h.Method
+	if m == "" {
+		m = "POST"
+	}
+	return m + " " + h.URL
+}
+
+var hookMethods = map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true}
+
+// HookProblems lists what is wrong with a hook; which is on_pause or
+// on_resume.
+func HookProblems(h *Hook, which string) []string {
+	if h == nil {
+		return nil
+	}
+	var out []string
+	switch {
+	case len(h.Command) > 0 && h.URL != "":
+		out = append(out, which+" has both a command and a url; give one")
+	case len(h.Command) == 0 && h.URL == "":
+		out = append(out, which+" has neither a command nor a url")
+	case len(h.Command) > 0 && strings.TrimSpace(h.Command[0]) == "":
+		out = append(out, which+": the command's first word is empty")
+	}
+	if h.URL != "" {
+		if u, err := url.Parse(h.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			out = append(out, which+": url must be an http or https address")
+		}
+		if h.Method != "" && !hookMethods[strings.ToUpper(h.Method)] {
+			out = append(out, which+": method must be GET, POST, PUT, PATCH or DELETE")
+		}
+	} else if h.Method != "" || h.Body != "" || len(h.Headers) > 0 {
+		out = append(out, which+": method, body and headers go with a url")
+	}
+	if h.TimeoutS < 0 || h.ReadyTimeoutS < 0 {
+		out = append(out, which+": timeout_s and ready_timeout_s must be positive")
+	}
+	if which == "on_pause" && h.ReadyTimeoutS != 0 {
+		out = append(out, "on_pause: ready_timeout_s belongs to on_resume")
+	}
+	return out
 }
 
 // Hardware is the [hardware] table of an endpoint.
@@ -432,6 +539,9 @@ func LoadLocal(dir string) (*Local, error) {
 		}
 		if e.Capacity < 1 {
 			bad("endpoint %s: capacity must be 1 or more", e.Name)
+		}
+		for _, p := range append(HookProblems(e.OnPause, "on_pause"), HookProblems(e.OnResume, "on_resume")...) {
+			bad("endpoint %s: %s", e.Name, p)
 		}
 		if pr := e.Price; pr != nil {
 			if pr.Currency == "" {

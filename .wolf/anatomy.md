@@ -153,6 +153,8 @@
 - `timeline_cmds.go` — timelineLine (44 fields) (~1500 tok)
 - `wait_cmds_test.go` — oldDaemon (23 fields); methods: ServeHTTP (~984 tok)
 - `wait_cmds.go` — waiter (139 fields) (~5130 tok)
+- `endpoint_cmds.go` — `endpoint pause|resume` (D162) with --wait, waitEndpoint, waitHeld (run|lane|batch pause --wait, D163), holdText, abortCost (~1700 tok)
+- `endpoint_cmds_test.go` — TestWaitHeld, TestWaitEndpoint, TestAbortCost against a fake daemon (~1100 tok)
 
 ## cmd/automaticumd/
 
@@ -686,6 +688,8 @@
 
 - `seeds_test.go` — TestStartSeeds, TestRunSeedsReachRunsAndRetries, TestComparePairsBySeed, TestBasisSeedList (D159) (~1600 tok)
 - `cpuset_test.go` — TestRunCpuset: run show's cpuset from the provenance (D160) (~200 tok)
+- `endpointpause.go` — endpoint pause/resume (D162): holdRun/releaseRun (no release on a paused endpoint), pauseEndpoint (hook only once every run is held), resumeEndpoint (on_resume, waitServing, release), runHook (command or request), resumePausedForDrain, the /v1/endpoints/{name} handlers (~5200 tok)
+- `endpointpause_test.go` — TestEndpointPause, TestEndpointPauseFailures, TestDrainResumesPausedEndpoint, TestAbortSaysStart, TestRunHook; noteRunner reports held/released notes (~3600 tok)
 
 ## internal/docker/
 

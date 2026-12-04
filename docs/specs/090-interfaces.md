@@ -1,6 +1,6 @@
 # 090 — Interfaces
 
-**Status:** draft 0.37, 2026-11-21.
+**Status:** draft 0.38, 2026-12-04.
 
 One API, four ways in. Everything the dashboard can do, the CLI and the API can
 do; everything the CLI can do, the MCP server can do.
@@ -19,6 +19,7 @@ automaticum sdk add|ls|verify <build>        # SDK builds: install, list, reprod
 automaticum doctor [--lane L] [--arm A] [--task T] [--all]   # every gate, on every lane, now
 automaticum lane ls|show|pause|resume|drain|quarantine
 automaticum endpoint ls|probe|show|models
+automaticum endpoint pause|resume <endpoint> [--wait] [--timeout D] [--keep-model]   # free a model server and take it back, losing no run (050 §4, D162)
 automaticum arm ls|show|diff|validate
 automaticum basis show|diff
 automaticum task ls|show|verify|build
@@ -200,7 +201,19 @@ static-gate refusal of a start answers 422 with `gate` beside `error`.
   R`), `lane abort` (the run in flight; the lane otherwise as it was), and
   `lane show <lane> [--recent N]` (its configuration, state, queue, last
   runs and since when it is drained, paused or quarantined). `--all` acts on
-  every lane. A drain releases a held run (D119).
+  every lane. A drain releases a held run (D119), except one on a paused
+  endpoint (D162). `lane pause`, `run pause` and `batch pause` take `--wait
+  [--timeout D]`: back once the run is held with no request open, exit 4
+  at the timeout, `run pause --wait` exit 5 if the run ended first (D163).
+  `run abort` and `lane abort` print what the abort loses (D163).
+- **Endpoints (D162):** `endpoint pause <endpoint>` holds every run in
+  flight on it and starts nothing new there, then runs its `on_pause` hook
+  (030 §4.4); `endpoint resume` runs `on_resume`, waits until the server
+  serves the runs' models and lets them go. `--wait` follows either to its
+  end (exit 0, 1 when a hook or the server failed, 4 at `--timeout`). `POST
+  /v1/endpoints/{name}/pause|resume`, `GET /v1/endpoints/{name}` (its state,
+  the last hook's output, each run's hold); `status` lists paused
+  endpoints.
 - **Batches and campaigns:** `batch abort` (`batch stop --abort`), `batch ls
   [--campaign C] [--limit N]` (`GET /v1/batches`: runs by state and verdict,
   arms, tasks, lanes, first and last times), `batch start` (`run start`),

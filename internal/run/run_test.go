@@ -482,10 +482,11 @@ func TestOperatorAbortAndEndpointChange(t *testing.T) {
 		io.WriteString(out, `{"k":"event","event":{}}`+"\n")
 		cancel(ErrOperatorAbort)
 		<-rctx.Done()
-		return docker.Result{ExitCode: 137}, rctx.Err()
+		return docker.Result{ID: "container-1", Started: time.Now(), ExitCode: 137}, rctx.Err()
 	}
 	r, p := w.run(t, ctx)
-	if r.Verdict != store.Aborted || r.VerdictReason != "operator abort" {
+	// The reason says what the abort cost (D163).
+	if r.Verdict != store.Aborted || !strings.HasPrefix(r.VerdictReason, "operator abort: ") || !strings.HasSuffix(r.VerdictReason, " of work lost") {
 		t.Fatalf("%s: %s", r.Verdict, r.VerdictReason)
 	}
 	// An aborted run is still collected and judged, for the record.

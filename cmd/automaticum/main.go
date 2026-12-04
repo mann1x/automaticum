@@ -45,8 +45,8 @@ const usage = `usage: automaticum <noun> <verb> [flags] [arguments]
   run tail <run>                what a run prints, as it arrives; a queued run is waited for until it starts
   run timeline [-requests] <run> the run turn by turn: calls and failures, guard trips, notices, forks, the end; -requests adds each model request's first byte, time and endpoint meta
   run stop <run>                take a queued run off the queue
-  run abort <run>               end a run in flight
-  run pause <run>               hold a run in flight between two model requests and free the endpoint of its model
+  run abort <run>               end a run in flight: its work is lost (run pause keeps it)
+  run pause <run>               hold a run in flight between two model requests and free the endpoint of its model; nothing is lost [--wait] [--timeout D]
   run resume <run>              let a held run go on
   run retry <run>               queue a run again that ended SKIPPED, ABORTED or INVALID [--dry-run]
   wait run <run> [<run>...]     until the run has finished, or --until "<condition>" holds [--any] [--timeout D]
@@ -56,16 +56,18 @@ const usage = `usage: automaticum <noun> <verb> [flags] [arguments]
                                 (exit 0 the condition holds, 4 timeout, 5 ended without it; automaticum wait run -h)
   lane drain <lane>             the run in flight finishes, then the lane starts nothing until resumed
   lane resume <lane>            the lane starts queued runs again (also lifts a pause or a quarantine)
-  lane pause <lane>             drained, and its run in flight held with the endpoint freed [--keep-model]
+  lane pause <lane>             drained, and its run in flight held with the endpoint freed; nothing is lost [--keep-model] [--wait] [--timeout D]
   lane quarantine <lane>        drained and shown quarantined --reason R
-  lane abort <lane>             abort the lane's run in flight
+  lane abort <lane>             abort the lane's run in flight: its work is lost (lane pause keeps it)
   lane show <lane>              a lane's configuration, state, queue and last runs [--recent N]
   lane reserve <lane>           only one batch or campaign starts there --for B --until T|8h
   lane unreserve <lane>         end a lane's reservation
   batch show <batch>            a batch's runs by state, whether it is paused, and what the canary said
-  batch pause <batch>           start none of the batch's queued runs; hold its run in flight and free the endpoint [--keep-model]
+  batch pause <batch>           start none of the batch's queued runs; hold its run in flight and free the endpoint [--keep-model] [--wait] [--timeout D]
   batch resume <batch>          let a paused batch go on
-  batch stop <batch>            take the batch's queued runs off the queue; the run in flight finishes [--abort]
+  batch stop <batch>            take the batch's queued runs off the queue; the run in flight finishes [--abort: it is lost]
+  endpoint pause <endpoint>     free a model server for other work, losing nothing: every run on it held, nothing new started, then its on_pause hook [--wait] [--timeout D]
+  endpoint resume <endpoint>    its on_resume hook, the server asked until it serves the runs' models, then they go on [--wait] [--timeout D]
   batch retry <batch>           queue again every run of the batch that ended SKIPPED, ABORTED or INVALID [--dry-run]
   batch limits <batch>          the batch's own wall and idle limits for its queued runs, in place of the arm's and the task's [--wall-s S] [--idle-s S]
   run invalidate <run>          mark a finished run INVALID, --reason "..."
@@ -212,6 +214,8 @@ func main() {
 		"cell ls":              cellLs,
 		"arm ls":               armLs,
 		"endpoint show":        endpointShow,
+		"endpoint pause":       endpointControl("pause"),
+		"endpoint resume":      endpointControl("resume"),
 		"endpoint models":      endpointModels,
 		"endpoint probe":       endpointProbe,
 		"task verify":          taskVerify,

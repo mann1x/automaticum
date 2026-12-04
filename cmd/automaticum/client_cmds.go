@@ -274,6 +274,22 @@ func statusOnce(ctx context.Context, c *client) error {
 			fmt.Printf("\n%s is reserved for %s until %s\n", l.Lane, r.For, human.Time(r.Until))
 		}
 	}
+	for _, e := range st.Endpoints {
+		held := 0
+		for _, r := range e.Runs {
+			if r.Held {
+				held++
+			}
+		}
+		since := ""
+		if e.Since != nil {
+			since = " for " + human.Since(*e.Since)
+		}
+		fmt.Printf("\nendpoint %s is %s%s: nothing starts on it, %d of its %d runs in flight held; `automaticum endpoint resume %s`\n", e.Endpoint, e.State, since, held, len(e.Runs), e.Endpoint)
+		if e.Detail != "" {
+			fmt.Printf("  %s\n", e.Detail)
+		}
+	}
 	waiting := 0
 	for _, q := range st.Queue {
 		if !q.Running {
@@ -480,7 +496,14 @@ func runLs(ctx context.Context, args []string) error {
 		if len(reason) > 60 {
 			reason = reason[:57] + "..."
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.State, r.Verdict, r.Task, r.Arm, r.Model, r.SDKRelease, wall, reason)
+		state := r.State
+		switch {
+		case r.Held:
+			state = "held"
+		case r.Pausing:
+			state = "pausing"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, state, r.Verdict, r.Task, r.Arm, r.Model, r.SDKRelease, wall, reason)
 	}
 	return w.Flush()
 }
@@ -510,6 +533,9 @@ func runShow(ctx context.Context, args []string) error {
 	}
 	line("run", r.ID)
 	line("state", r.State)
+	if r.Held || r.Pausing {
+		line("hold", holdText(r.Held, r.HeldSince, r.Pausing))
+	}
 	line("verdict", r.Verdict)
 	line("reason", r.VerdictReason)
 	line("verdict before", r.PriorVerdict)
@@ -669,6 +695,8 @@ func runPost(verb, done string) func(context.Context, []string) error {
 		m := addMutation(fs)
 		reason := fs.String("reason", "", "why (needed to mark a run invalid)")
 		keep := fs.Bool("keep-model", false, "pause: hold the run but leave its model loaded")
+		wait := fs.Bool("wait", false, "pause: return once the run is held with no request open (exit 5 if it ends first)")
+		timeout := fs.Duration("timeout", 0, "pause --wait: give up after this long (exit 4); 0 waits as long as it takes")
 		task := fs.Int64("task", 0, "held: the server's task that was held, from its log")
 		decoded := fs.Int("n-decoded", 0, "held: the tokens the server had decoded for it, from its log")
 		source := fs.String("source", "", "held: where that was read, e.g. the server's log and its time")
@@ -696,6 +724,16 @@ func runPost(verb, done string) func(context.Context, []string) error {
 		if c.json {
 			return printJSON(out)
 		}
+		if verb == "abort" {
+			var started *time.Time
+			if s, ok := out["started_at"].(string); ok {
+				if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+					started = &t
+				}
+			}
+			fmt.Println(abortCost(rest[0], started, m.dryNote()))
+			return nil
+		}
 		if *m.dry {
 			detail, _ := out["detail"].(string)
 			if detail == "" {
@@ -705,6 +743,9 @@ func runPost(verb, done string) func(context.Context, []string) error {
 			return nil
 		}
 		fmt.Printf("%s: %s\n", rest[0], done)
+		if verb == "pause" && *wait {
+			return waitHeld(ctx, c, rest, *timeout, true)
+		}
 		return nil
 	}
 }

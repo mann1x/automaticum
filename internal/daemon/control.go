@@ -62,6 +62,10 @@ type control struct {
 	// LaneHeld are the lanes paused with their run in flight held, so a
 	// resume releases it.
 	LaneHeld map[string]time.Time `json:"lane_held,omitempty"`
+	// EndpointPaused are the endpoints paused by `endpoint pause` (D162):
+	// nothing starts on them, and their runs in flight stay held until
+	// `endpoint resume`.
+	EndpointPaused map[string]*EndpointPause `json:"endpoint_paused,omitempty"`
 	// CellBatches are the batches started by `cell run`, with the suite
 	// (and subset) asked.
 	CellBatches map[string]string `json:"cell_batches,omitempty"`
@@ -89,7 +93,7 @@ type Quarantine struct {
 // loadControl reads the control file once. A missing file is an empty one.
 // It is called with d.mu held.
 func (d *Daemon) loadControl() {
-	d.ctl = control{Drained: map[string]time.Time{}, Held: map[string]time.Time{}, Retries: map[string]string{}, Canary: map[string]*CanaryRecord{}, Campaigns: map[string]*CampaignState{}, Cells: map[string]*CellSpec{}, Capture: map[string]bool{}, Heldout: map[string]bool{}, Seeds: map[string]int{}, Limits: map[string]*run.Override{}, Quarantined: map[string]Quarantine{}, LaneHeld: map[string]time.Time{}, InfraStreak: map[string][]InfraEnd{}, Priority: map[string]int{}, StartedBy: map[string]string{}, Reserved: map[string]Reservation{}, CellBatches: map[string]string{}, Idem: map[string]*IdemEntry{}, Rescores: map[string]*RescoreJob{}, Cohorts: map[string]*Cohort{}}
+	d.ctl = control{Drained: map[string]time.Time{}, Held: map[string]time.Time{}, Retries: map[string]string{}, Canary: map[string]*CanaryRecord{}, Campaigns: map[string]*CampaignState{}, Cells: map[string]*CellSpec{}, Capture: map[string]bool{}, Heldout: map[string]bool{}, Seeds: map[string]int{}, Limits: map[string]*run.Override{}, Quarantined: map[string]Quarantine{}, LaneHeld: map[string]time.Time{}, EndpointPaused: map[string]*EndpointPause{}, InfraStreak: map[string][]InfraEnd{}, Priority: map[string]int{}, StartedBy: map[string]string{}, Reserved: map[string]Reservation{}, CellBatches: map[string]string{}, Idem: map[string]*IdemEntry{}, Rescores: map[string]*RescoreJob{}, Cohorts: map[string]*Cohort{}}
 	if d.ControlFile == "" {
 		return
 	}
@@ -166,6 +170,18 @@ func (d *Daemon) loadControl() {
 	if d.ctl.CellBatches == nil {
 		d.ctl.CellBatches = map[string]string{}
 	}
+	if d.ctl.EndpointPaused == nil {
+		d.ctl.EndpointPaused = map[string]*EndpointPause{}
+	}
+	for name, p := range d.ctl.EndpointPaused {
+		// A pause or a resume the last daemon was in the middle of: its
+		// runs ended with it (ABORTED(daemon restart)); the endpoint stays
+		// paused, its server as the hook left it, until a resume.
+		if p.State == "pausing" || p.State == "resuming" {
+			p.State, p.Detail = "failed", "the daemon stopped while the endpoint was "+p.State+"; `automaticum endpoint resume "+name+"` starts it again"
+		}
+		p.Runs = nil
+	}
 	for batch, c := range d.ctl.Cells {
 		if err := d.addCell(batch, c); err != nil {
 			d.Log.Error("a cell's endpoint cannot be registered; its runs will be skipped", "batch", batch, "error", err)
@@ -236,8 +252,15 @@ func (d *Daemon) releaseHeld(lanes ...string) []string {
 		}
 		_, lanePaused := d.ctl.LaneHeld[name]
 		_, batchPaused := d.ctl.Held[f.item.Batch]
-		ts = append(ts, target{f, lanePaused || batchPaused && f.item.Batch != "", name})
 		delete(d.ctl.LaneHeld, name)
+		if _, ok := d.ctl.EndpointPaused[f.endpoint]; ok {
+			// Its server may be stopped: the endpoint's resume lets it go
+			// (D162); a drain of the daemon resumes the endpoint first when
+			// it has an on_resume hook.
+			d.Log.Info("a drain leaves a run held: its endpoint is paused", "run", f.runID, "endpoint", f.endpoint)
+			continue
+		}
+		ts = append(ts, target{f, lanePaused || batchPaused && f.item.Batch != "", name})
 	}
 	if err := d.saveControl(); err != nil {
 		d.Log.Error("the control file", "error", err)
@@ -248,7 +271,7 @@ func (d *Daemon) releaseHeld(lanes ...string) []string {
 		held, _ := t.f.holding()
 		// Release is a no-op on a run that is not held, and also takes
 		// back a hold asked for that the runner has not reached yet.
-		if err := h.Release(t.f.runID); err != nil {
+		if err := d.forceRelease(h, t.f); err != nil {
 			d.Log.Error("a drain could not release a held run", "run", t.f.runID, "error", err)
 			continue
 		}
@@ -284,6 +307,8 @@ type LaneControl struct {
 	Action   string `json:"action,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	DryRun   bool   `json:"dry_run,omitempty"`
+	// StartedAt is when the aborted run started (D163).
+	StartedAt *time.Time `json:"started_at,omitempty"`
 }
 
 // handleLane controls a lane (050 §4):
@@ -357,7 +382,9 @@ func (d *Daemon) handleLane(verb string) http.HandlerFunc {
 				fail(w, http.StatusNotFound, "lane %s has no run in flight", name)
 				return
 			}
-			out.State, out.Action = "aborting", "aborted; the lane is otherwise left as it is"
+			out.State, out.Action = "aborting", "aborted, its work lost (`lane pause` keeps a run); the lane is otherwise left as it is"
+			started := f.started.UTC()
+			out.StartedAt = &started
 			d.mu.Lock()
 			_, out.Drained = d.ctl.Drained[name]
 			d.mu.Unlock()
@@ -377,14 +404,14 @@ func (d *Daemon) handleLane(verb string) http.HandlerFunc {
 			return
 		}
 		if verb == "pause" && f != nil && canHold && out.Action != "already held" {
-			if err := h.Hold(f.runID); err != nil {
+			if err := d.holdRun(h, f); err != nil {
 				out.Action = "not held: " + err.Error()
 			} else {
 				go d.afterHeld(f, !req.KeepModel)
 			}
 		}
 		if verb == "resume" && f != nil && lanePaused && canHold {
-			if err := h.Release(f.runID); err != nil {
+			if err := d.releaseRun(h, f); err != nil {
 				out.Action = "not released: " + err.Error()
 			}
 		}
@@ -506,7 +533,7 @@ func (d *Daemon) handleBatchPause(w http.ResponseWriter, r *http.Request) {
 			out.Action = "already held"
 		} else if !ok {
 			out.Action = "this daemon cannot hold a run; it finishes"
-		} else if err := h.Hold(f.runID); err != nil {
+		} else if err := d.holdRun(h, f); err != nil {
 			out.Action = "not held: " + err.Error()
 		} else {
 			out.Action = "held before its next model request"
@@ -633,7 +660,7 @@ func (d *Daemon) handleBatchResume(w http.ResponseWriter, r *http.Request) {
 	if f != nil {
 		out.InFlight = f.runID
 		if h, ok := d.Runner.(holder); ok {
-			if err := h.Release(f.runID); err != nil {
+			if err := d.releaseRun(h, f); err != nil {
 				out.Action = "not released: " + err.Error()
 			} else {
 				out.Action = "released; its next request loads the model again"

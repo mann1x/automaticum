@@ -442,7 +442,7 @@ func (d *Daemon) handleCampaignControl(verb string) http.HandlerFunc {
 			err = d.saveControl()
 			d.mu.Unlock()
 			if f := d.batchFlight(current); current != "" && f != nil {
-				if h, ok := d.Runner.(holder); ok && h.Hold(f.runID) == nil {
+				if h, ok := d.Runner.(holder); ok && d.holdRun(h, f) == nil {
 					go d.afterHeld(f, !req.KeepModel)
 				}
 			}
@@ -454,7 +454,9 @@ func (d *Daemon) handleCampaignControl(verb string) http.HandlerFunc {
 			d.mu.Unlock()
 			if f := d.batchFlight(current); current != "" && f != nil {
 				if h, ok := d.Runner.(holder); ok {
-					h.Release(f.runID)
+					if err := d.releaseRun(h, f); err != nil {
+						d.Log.Warn("the campaign's run stays held", "run", f.runID, "error", err)
+					}
 				}
 			}
 			d.poke()

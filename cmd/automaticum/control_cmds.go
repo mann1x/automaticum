@@ -23,6 +23,8 @@ func laneControl(verb string) func(context.Context, []string) error {
 		all := fs.Bool("all", false, "every lane of this installation")
 		reason := fs.String("reason", "", "quarantine: why the lane is taken out of use")
 		keep := fs.Bool("keep-model", false, "pause: hold the run in flight but leave its model loaded")
+		wait := fs.Bool("wait", false, "pause: return once the run in flight is held with no request open, or has ended")
+		timeout := fs.Duration("timeout", 0, "pause --wait: give up after this long (exit 4); 0 waits as long as it takes")
 		rest := parse(fs, args)
 		if *all == (len(rest) == 1) || len(rest) > 1 {
 			return fmt.Errorf("usage: automaticum lane %s <lane> | --all [--dry-run] [--idempotency-key K]", verb)
@@ -76,12 +78,23 @@ func laneControl(verb string) func(context.Context, []string) error {
 				line += "; starts queued runs again"
 			}
 			fmt.Println(m.dryNote() + line)
-			if out.InFlight != "" && out.Action != "" {
+			if verb == "abort" && out.InFlight != "" {
+				fmt.Println(abortCost(out.InFlight, out.StartedAt, m.dryNote()))
+			} else if out.InFlight != "" && out.Action != "" {
 				fmt.Printf("%s%s: %s\n", m.dryNote(), out.InFlight, out.Action)
 			}
 		}
 		if *all && len(outs) == 0 {
 			fmt.Println("no lane had a run in flight")
+		}
+		if verb == "pause" && *wait && !*m.dry {
+			var runs []string
+			for _, out := range outs {
+				if out.InFlight != "" {
+					runs = append(runs, out.InFlight)
+				}
+			}
+			return waitHeld(ctx, c, runs, *timeout, false)
 		}
 		return nil
 	}
@@ -94,7 +107,9 @@ func batchControl(verb string) func(context.Context, []string) error {
 		_, dial := addClient(fs)
 		m := addMutation(fs)
 		keep := fs.Bool("keep-model", false, "pause: hold the run in flight but leave its model loaded")
-		abort := fs.Bool("abort", false, "stop: end the run in flight too, instead of letting it finish (as batch abort)")
+		abort := fs.Bool("abort", false, "stop: end the run in flight too, instead of letting it finish (as batch abort); its work is lost")
+		wait := fs.Bool("wait", false, "pause: return once the run in flight is held with no request open, or has ended")
+		timeout := fs.Duration("timeout", 0, "pause --wait: give up after this long (exit 4); 0 waits as long as it takes")
 		rest := parse(fs, args)
 		if len(rest) != 1 {
 			return fmt.Errorf("usage: automaticum batch %s <batch> [--dry-run] [--idempotency-key K]", verb)
@@ -128,6 +143,9 @@ func batchControl(verb string) func(context.Context, []string) error {
 		}
 		if out.InFlight != "" {
 			fmt.Printf("%s%s: %s\n", note, out.InFlight, out.Action)
+		}
+		if verb == "pause" && *wait && !*m.dry && out.InFlight != "" {
+			return waitHeld(ctx, c, []string{out.InFlight}, *timeout, false)
 		}
 		return nil
 	}

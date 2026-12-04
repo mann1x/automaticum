@@ -226,9 +226,12 @@ func TestMapVerdictAndTaskVersion(t *testing.T) {
 		"20260907-114615-0151-VOID-badquant": 1,
 		"aborted-110k-20260902-211237-0056":  1,
 		"20261001-104801-0428-STOPPED":       3,
+		"20261011-144820-0432":               3,
+		"20261120-110845-0433":               4,
+		"20261121-020611-0457":               4,
 	}
 	for id, want := range versions {
-		if got := TaskVersionFor(id, DefaultTaskV2From, DefaultTaskV3From); got != want {
+		if got := TaskVersionFor(id, DefaultTaskV2From, DefaultTaskV3From, DefaultTaskV4From); got != want {
 			t.Errorf("TaskVersionFor(%s) = %d, want %d", id, got, want)
 		}
 	}
@@ -320,5 +323,15 @@ func TestProviderSettingsAndStateTar(t *testing.T) {
 	}
 	if _, err := ScanStateTar(strings.NewReader(strings.Repeat("not a tar archive ", 100))); err == nil {
 		t.Fatal("garbage scanned as a tar")
+	}
+}
+
+// The build file's oracle_version names task versions 3 and 4 (D161), and
+// only by its first word.
+func TestOracleGeneration(t *testing.T) {
+	for in, want := range map[string]int{"v3": 3, "v6": 4, "v6 pinned=abc": 4, "": 0, "v2": 0, "v5": 0, "  v3 ": 3} {
+		if got := oracleGeneration(in); got != want {
+			t.Errorf("oracleGeneration(%q) = %d, want %d", in, got, want)
+		}
 	}
 }

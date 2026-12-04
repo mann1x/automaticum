@@ -1,6 +1,6 @@
 # 050 — Orchestration: scheduling, gates, control
 
-**Status:** draft 0.26, 2026-11-12.
+**Status:** draft 0.27, 2026-12-04.
 
 ## 1. Scheduling
 
@@ -218,19 +218,43 @@ kept in `control.json` and shown by `automaticum batch show <batch>`.
 `pause`, `resume`, `abort`, `drain`, `requeue`, `retry`, at the level of run,
 batch, campaign, lane and whole daemon.
 
+**Hand a GPU to someone else, and take it back** (D162, D163). Pause keeps
+every run: each is held in its own process and container before its next
+model request and goes on from there, losing nothing. Abort ends a run, and
+its work is lost. Drain lets the runs in flight finish and starts nothing
+more. To free a model server and get it back:
+
+```
+automaticum endpoint pause <endpoint> --wait --timeout 30m   # every run held, nothing new starts, then on_pause
+...the GPU is someone else's...
+automaticum endpoint resume <endpoint> --wait                # on_resume, the server serves again, the runs go on
+```
+
+`endpoint pause --wait` returns 0 once every run on the endpoint is held
+with no request open and the server is freed. It returns 1 when the
+`on_pause` hook failed (the runs stay held) and 4 when the timeout runs out
+first: then do not stop the server by hand; `endpoint resume` lets the runs
+go on. An endpoint without hooks (030 §4.4) is paused the same way, and the
+operator stops and restarts its server. On a lane, `lane pause <lane> --wait`
+does the same for its one run; `run pause <run> --wait` for one run. Never
+`run abort` or `lane abort` to free a GPU.
+
 - **Graceful by default.** Stop means "finish the run in flight, analyse it,
   then stop".
 - **Abort** kills in the right order: the run's own process tree by recorded
   id, then confirms on the server side that generation has stopped. A client
   that merely leaves does not always cancel the request on the server. An
   aborted run is still ingested and analysed with what it produced.
-- **Pause** of a run in flight suspends between turns, using the SDK's stop and
-  resume with the session's messages.
+- **Pause** holds a run in flight in its own process and container, between
+  two model requests, and resume lets it go on from there: nothing is lost.
+  Only a resume after the daemon or the run's container has stopped is not
+  possible (below).
   **Decided by the owner (2026-10-12):** paused intervals are recorded and
   subtracted from wall-time metrics, and the run carries a `paused` flag so
   reports can filter it or show it apart.
   **Decided by the owner (2026-10-13), D77:** pause inside a run is added
   when the SDK supports it; until then pause works between runs only.
+  *Superseded by D83 (2026-10-13): pause inside a run is built.*
   **Decided by the owner (2026-10-13), D83:** a pause is there to release
   the endpoint, when the GPU is needed for something else. As built:
   `automaticum run pause <run>` asks the runner to hold before its next
@@ -244,7 +268,49 @@ batch, campaign, lane and whole daemon.
   is held, and the run carries the `paused` flag. Not offered: stopping the
   container during a pause. The SDK cannot resume a session in a new
   process as the same run (it would need one more user message, and its
-  guards start from nothing).
+  guards start from nothing): a run held when its daemon stops is lost, as
+  below.
+  **By endpoint kind (2026-12-04, D162):** on Ollama and xOllama the daemon
+  asks the server to drop its models once the run is held (`--keep-model`
+  leaves them). On an OpenAI-compatible or llama.cpp endpoint (vLLM,
+  llama-server) nothing is asked of the server: the run is held, and the
+  endpoint's `on_pause` hook (030 §4.4), or the operator, frees it. While a
+  run is held its server may be down: no probe or gate runs (gates run only
+  before a start), the `/slots` watcher skips readings that fail, no limit
+  runs (the runner's wall limit and the daemon's outer limit both stop), and
+  nothing marks the run or the endpoint failed. On resume nothing is checked
+  again either: the server must serve the same model under the same name at
+  the same address, or the run goes on against another model unnoticed. A
+  run resumed while its server is still down fails its next request after
+  the SDK's retries and is `ABORTED` ("the server failed after the SDK's
+  retries"); `endpoint resume` waits for the server first.
+  **Decided by the owner (2026-12-04), D162:** `automaticum endpoint pause
+  <endpoint>` holds every run in flight on the endpoint, across all lanes,
+  and starts nothing new on it (each queued run waits, `endpoint ... is
+  paused`). Once every one is held with no request open, it drops the
+  models (Ollama, xOllama, unless `--keep-model`) and runs the endpoint's
+  `on_pause` hook. `automaticum endpoint resume <endpoint>` runs the
+  `on_resume` hook, asks the server every 5 s until it serves the held
+  runs' models (`ready_timeout_s`), and only then lets the runs go on. A
+  run also held by `lane pause` or `batch pause` stays held. A hook that
+  fails, or a server that does not serve in time, leaves the endpoint
+  `failed` with its runs held; `endpoint resume` tries again. While an
+  endpoint is paused nothing lets its runs go: `run resume`, `lane resume`
+  and `batch resume` say that the endpoint is paused, and a `lane drain`
+  leaves them held. The pause is kept in `control.json`: after a restart
+  nothing starts on the endpoint until it is resumed. `--wait` on `endpoint
+  pause|resume` returns when the pause or the resume is done; `GET
+  /v1/endpoints/<endpoint>` and `status` show the state, the last hook's
+  output and each run's hold. The hooks are the installation's (030 §4.4):
+  automaticum does not manage the server beyond running them.
+  **Decided by the owner (2026-12-04), D163:** a hold is shown as it is.
+  `run ls` shows a run in flight `held` or `pausing` (a hold asked for, the
+  request being answered not finished yet), `run show` says since when, and
+  `run ls --json` carries `held`, `held_since` and `pausing` beside `state`
+  `running`. `run pause`, `lane pause` and `batch pause` take `--wait`
+  (`--timeout D`): they return once the run is held with no request open,
+  exit 4 at the timeout, and `run pause --wait` exits 5 when the run ended
+  first.
 - **Infrastructure errors** (endpoint down, 429, network) wait and retry and
   are recorded as such. They are never the model's failure.
   **As built (2026-11-01):** the SDK waits and retries them itself: three
@@ -312,10 +378,26 @@ later):
   queued runs held. The answer of `lane drain` says `released from its
   hold` (also under `--dry-run`). A held run whose endpoint was freed loads
   the model again on its next request.
+- A run held on a paused endpoint (D162) is not released by a drain, since
+  its server may be stopped. A drain of the daemon (`POST /v1/drain`, the
+  first termination signal, `systemctl stop`) resumes a paused endpoint that
+  has an `on_resume` hook first, as `endpoint resume` does, so the drain
+  ends with the runs' verdicts. Without the hook it waits, logging that the
+  runs are held on a paused endpoint: `automaticum endpoint resume` lets them
+  finish, a second signal aborts them.
 - A run still held when the daemon stops without a drain (a second signal,
   a kill) is not resumed by the next daemon (D83: a resume in a new process
   is not the same run) and is recorded `ABORTED(daemon restart)`.
-  Re-attaching a run in flight to a new daemon is not built.
+  Re-attaching a run in flight to a new daemon is not built. So a long hold
+  is safe while the daemon keeps running, and lost with it: do not restart
+  the daemon while runs are held.
+- **Abort says what it costs (D163).** `run abort` and `lane abort` print
+  how long the run had been going and that its work is lost, and name pause
+  as the way to keep it. An operator's abort of a run that had started is
+  recorded `ABORTED` with the reason `operator abort: <time> of work lost`
+  (the time held left out), apart from the infrastructure ends that count
+  towards a quarantine (§5); one aborted before its container started keeps
+  `operator abort`.
 - After a stop without warning, a run in flight is recorded
   `ABORTED(daemon restart)` from what the lane's state held, its container is
   removed by id, and it leaves the queue. A queued run that already has a

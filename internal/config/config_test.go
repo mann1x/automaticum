@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const armsDir = "../../examples/config/arms"
@@ -547,6 +548,21 @@ func TestLocal(t *testing.T) {
 		"archive age below zero":  change("automaticum.toml", daemon+"archive_root = \"/archive\"\narchive_after_days = -1\n"),
 		"cpuset, words":           change("lanes/l.toml", lane+"cpuset = \"all\"\n"),
 		"cpuset, falling range":   change("lanes/l.toml", lane+"cpuset = \"15-0\"\n"),
+		"hook, both":              change("endpoints/e.toml", ep+"[on_pause]\ncommand = [\"x\"]\nurl = \"http://h/x\"\n"),
+		"hook, neither":           change("endpoints/e.toml", ep+"[on_pause]\ntimeout_s = 5\n"),
+		"hook, bad url":           change("endpoints/e.toml", ep+"[on_resume]\nurl = \"ftp://h/x\"\n"),
+		"hook, bad method":        change("endpoints/e.toml", ep+"[on_resume]\nurl = \"http://h/x\"\nmethod = \"FETCH\"\n"),
+		"hook, body without url":  change("endpoints/e.toml", ep+"[on_pause]\ncommand = [\"x\"]\nbody = \"{}\"\n"),
+		"hook, ready on pause":    change("endpoints/e.toml", ep+"[on_pause]\ncommand = [\"x\"]\nready_timeout_s = 60\n"),
+		"hook, negative timeout":  change("endpoints/e.toml", ep+"[on_pause]\ncommand = [\"x\"]\ntimeout_s = -1\n"),
+		"hook, unknown key":       change("endpoints/e.toml", ep+"[on_pause]\nscript = \"x\"\n"),
+	}
+	// An endpoint's pause and resume hooks (D162): a command, or a request.
+	if l, err := LoadLocal(local(t, change("endpoints/e.toml", ep+"[on_pause]\ncommand = [\"systemctl\", \"stop\", \"vllm\"]\n[on_resume]\nurl = \"http://127.0.0.1:9000/start\"\nbody = \"{}\"\nheaders = { X-Token = \"t\" }\nready_timeout_s = 900\n"))); err != nil {
+		t.Errorf("hooks: %v", err)
+	} else if e := l.Endpoints["e"]; e.OnPause.Describe() != "systemctl stop vllm" || e.OnResume.Describe() != "POST http://127.0.0.1:9000/start" ||
+		e.OnPause.Timeout() != DefaultHookTimeoutS*time.Second || e.OnResume.ReadyTimeout() != 900*time.Second || e.OnResume.Headers["X-Token"] != "t" {
+		t.Errorf("hooks: %+v %+v", e.OnPause, e.OnResume)
 	}
 	// A lane pinned to host CPUs (D160).
 	if l, err := LoadLocal(local(t, change("lanes/l.toml", lane+"cpuset = \"0-15\"\n"))); err != nil || l.Lanes["l"].Cpuset != "0-15" {

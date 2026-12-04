@@ -1,6 +1,6 @@
 # 030 — Configuration
 
-**Status:** draft 0.33, 2026-12-04.
+**Status:** draft 0.34, 2026-12-04.
 
 ## 1. Rules
 
@@ -250,6 +250,45 @@ key". As built:
   containers reach it, and starts the batch, whose preflight (050 §4.1)
   asks the server what each run's gates will ask. `--dry-run` prints the
   plan and the files and writes nothing.
+
+### 4.4 Pause and resume hooks
+
+**Decided by the owner (2026-12-04), D162:** an endpoint's file may say what
+`automaticum endpoint pause` and `endpoint resume` (050 §4) do to its server,
+written once when the endpoint is set up, so that nobody has to find the
+command again at a handoff:
+
+```toml
+[on_pause]                       # once every run on the endpoint is held
+command = ["systemctl", "stop", "vllm-8311"]
+
+[on_resume]                      # before the server is asked whether it serves
+command = ["./hooks/start-vllm-8311.sh"]   # relative to the configuration directory
+ready_timeout_s = 1800           # how long it may take to serve the runs' models again
+
+# or a request instead of a command:
+# [on_pause]
+# url = "http://127.0.0.1:9000/stop"
+# method = "POST"                # default POST; GET, PUT, PATCH, DELETE
+# body = "{}"
+# headers = { Authorization = "Bearer ..." }
+```
+
+Each table has exactly one of `command` (an argument list run without a
+shell on the daemon's host, a script included; `["sh", "-c", "..."]` gives a
+shell) and `url`. A command's environment adds `AUTOMATICUM_ENDPOINT`,
+`AUTOMATICUM_HOOK` (`pause` or `resume`) and `AUTOMATICUM_BASE_URL`; it runs
+in the configuration directory and succeeds on exit 0. A request succeeds on
+an answer of 2xx. `timeout_s` bounds either (default 600); `ready_timeout_s`,
+on `[on_resume]` only, bounds the wait for the server after it (default
+1800). A command may leave the server running in the background: it is not
+waited for once it has ended. The output of the last hook is kept and shown
+by `endpoint pause|resume` and `status`. The defaults are the harness's
+first choice, set when the hooks were built; an installation states its own
+where its server takes longer. A hook is only a hook: automaticum does not
+manage, supervise or restart the server beyond running it. An endpoint with
+neither hook is paused the same way, and its server is the operator's to
+free and start again.
 
 ## 5. Arms
 

@@ -70,6 +70,7 @@
 - Verify an audit gap against the code before building it. A batch id is not its runs' prefix: read `batch` from `run show -json`.
 
 ## Do-Not-Repeat
+- 2026-12-04: in Go tests, decode each JSON answer into a fresh struct: fields left out by omitempty keep the previous decode's values (a released run still read Held:true).
 - 2026-11-20: run make test (not only oracle verify) before committing a task version change: internal/task/task_test.go pins manic_miner version and fixture count (bug-098).
 - 2026-11-20: validatePromptTemplate with a session's knownToolNames flags ~44 unknown-tool sections on every builtin (they cover all 57 SDK tools); check the rendered template without tool names and compare request.tools to rendered.tools instead.
 - 2026-11-12: a JSON field that may be "not asked" must never share its encoding with "empty": no omitempty on an opt-in block, and the header says what was included (bug-094: clients read a missing metrics block as zeros).
@@ -138,3 +139,6 @@ The full list is in docs/specs/decisions.md; keep this log in step with it.
 - 2026-11-03 D133: `detect` over any set of runs. D134: duplicate_definitions (more than 3, from data). D135: the repetition guard, an observe-only detector with an arm opt-in to stop. D136: on a held stream the oracle decides.
 - 2026-11-04 D137: private training tasks can be exported. D138: the idle limit counts arriving bytes. D139: per-request first byte and endpoint meta. D140: `task pin`. D141: `config check`.
 - 2026-11-05 D142: the default SDK release is 4.100.274.
+- 2026-12-04 D161: legacy task version 4 = build.txt oracle_version v6, from run 20261120-110845-0433 (owner: "add task version 4"); importer 0.3.0; sibling lanes placed by their own build file (oracleGeneration).
+- 2026-12-04 D162: `endpoint pause|resume` with per-endpoint [on_pause]/[on_resume] hooks (command/script argv, or url request; timeout_s 600, ready_timeout_s 1800 defaults). Hook only after every run is held; resume waits until the server serves the runs' models. Nothing releases a run on a paused endpoint; a daemon drain resumes a hooked paused endpoint first, else waits. Owner: hooks are set at endpoint setup, "a hook doesn't mean a library, management, orchestration".
+- 2026-12-04 D163: hold observable (run ls held/pausing, JSON held/held_since/pausing, state stays running), run|lane|batch pause --wait (exit 4 timeout, run pause 5 if ended), abort prints time lost, reason `operator abort: <t> of work lost`; 050 §4 recipe + D77 superseded. Cause: a client aborted 35 runs at GPU handoffs instead of pausing.

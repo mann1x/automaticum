@@ -1,6 +1,6 @@
 # 100 — Import of the old harness's corpus
 
-**Status:** draft 0.9, 2026-10-13. The importer exists
+**Status:** draft 0.10, 2026-12-04. The importer exists
 (`internal/legacyimport`) and has imported the run directories of the real
 corpus; §7 has the result. The figures in §1 are from a read-only survey on
 2026-10-12, corrected where the import showed otherwise. The old harness is
@@ -47,17 +47,26 @@ exists, as copied session files and notes.
 
 ## 3. Comparability boundaries
 
-The oracle changed twice, and each change is a task version (020 §4):
+The oracle changed three times, and each change is a task version (020 §4):
 
 | task version | oracle | from |
 |---|---|---|
 | 1 | 30 frames; never left the countdown; scored broken code as passing | the first run |
 | 2 | 400 frames, must reach play | run number 0213 of the native loop |
 | 3 | compiled oracle with game-logic traps | run number 0411 of the native loop; 21 runs |
+| 4 | the old harness's oracle `v6` | run number 0433 (2026-11-20, a discarded run; 28 runs, 25 of them in the native loop) |
 
-There is no "oracle v2" under that name in the old harness; the three versions
+There is no "oracle v2" under that name in the old harness; the versions
 above are numbered here for the first time. Runs under version 1 are imported
 with a finding that their oracle could not fail.
+
+**Decided by the owner (2026-12-04), D161:** the runs whose `build.txt` names
+`oracle_version` `v6` are task version 4, from run 0433, the first of them:
+every run of the main lane from there on names `v6` and none before it does.
+The old harness added them after this import was first done, while it was
+paused rather than retired. They are compared with no run of version 3. A
+sibling lane's run is placed by its own `build.txt` in the same way (`v6`
+gives 4, `v3` gives 3); none names `v6` today. Importer 0.3.0.
 
 Change days recorded in the old harness's change logs (a scoring change, a
 harness change) are imported as further boundaries.

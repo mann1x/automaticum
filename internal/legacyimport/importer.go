@@ -53,10 +53,12 @@ type Options struct {
 	// MaxLine bounds one line of an event stream. Zero means DefaultMaxLine.
 	MaxLine int
 
-	// TaskV2From and TaskV3From are the first runs of task versions 2 and 3
-	// in the main lane. Empty means the defaults of spec 100 section 3.
+	// TaskV2From, TaskV3From and TaskV4From are the first runs of task
+	// versions 2, 3 and 4 in the main lane. Empty means the defaults of
+	// spec 100 section 3.
 	TaskV2From string
 	TaskV3From string
+	TaskV4From string
 
 	// Progress, when set, is called after each run, from one goroutine at a
 	// time.
@@ -226,6 +228,9 @@ func Import(ctx context.Context, o Options) (*Report, error) {
 	}
 	if o.TaskV3From == "" {
 		o.TaskV3From = DefaultTaskV3From
+	}
+	if o.TaskV4From == "" {
+		o.TaskV4From = DefaultTaskV4From
 	}
 	if o.MaxLine <= 0 {
 		o.MaxLine = DefaultMaxLine
@@ -430,6 +435,7 @@ func (im *importer) loadContext(lc *laneContext) error {
 		im.rep.Boundaries = append(im.rep.Boundaries,
 			Boundary{Kind: "task_version", From: im.o.TaskV2From, TaskVersion: 2, Source: "spec 100 section 3"},
 			Boundary{Kind: "task_version", From: im.o.TaskV3From, TaskVersion: 3, Source: "spec 100 section 3"},
+			Boundary{Kind: "task_version", From: im.o.TaskV4From, TaskVersion: 4, Source: "spec 100 section 3"},
 		)
 	} else {
 		stale, err := staleLaneScript(root)
@@ -852,7 +858,7 @@ func (im *importer) process(ctx context.Context, src RunSource) (
 	if m.invalid != nil {
 		fmt.Fprintln(h, m.invalid.Reason)
 	}
-	fmt.Fprintln(h, im.o.TaskV2From, im.o.TaskV3From)
+	fmt.Fprintln(h, im.o.TaskV2From, im.o.TaskV3From, im.o.TaskV4From)
 	m.fingerprint = hex.EncodeToString(h.Sum(nil))
 
 	// The verdict is known from here on, also for a run that will be skipped.
@@ -1089,8 +1095,9 @@ func (im *importer) crossCheck(src RunSource, m *runMeta, version int) []string 
 	// A sibling lane's task version is read from these same files, so
 	// only the main lane's boundaries can be checked against them.
 	if main && src.Loop == SetNative && m.build != nil {
-		v3 := m.build.Fields["oracle_version"] == "v3"
-		if v3 != (version == 3) {
+		// The build file names the oracle generation of versions 3 and 4.
+		named := oracleGeneration(m.build.Fields["oracle_version"])
+		if (named == 3) != (version == 3) || (named == 4) != (version == 4) {
 			say("build.txt oracle_version=%q but the run falls in task version %d", m.build.Fields["oracle_version"], version)
 		}
 		if expect, ok := m.build.Fields["expect"]; ok && expect != "" {

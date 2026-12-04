@@ -41,6 +41,8 @@ type Status struct {
 	Config *ConfigState `json:"config,omitempty"`
 	Lanes  []LaneStatus `json:"lanes"`
 	Queue  []QueueEntry `json:"queue"`
+	// Endpoints are the endpoints paused by `endpoint pause` (D162).
+	Endpoints []EndpointControl `json:"endpoints_paused,omitempty"`
 }
 
 // LaneStatus is one lane in a Status.
@@ -214,6 +216,12 @@ type RunView struct {
 	// Paused says that the run was held at least once; the time held is
 	// not in its wall time (050 §4).
 	Paused bool `json:"paused,omitempty"`
+	// Held says that a run in flight is held now, with no request open,
+	// since HeldSince; Pausing that a hold is asked for and the request
+	// being answered has not finished yet. State stays running (D163).
+	Held      bool       `json:"held,omitempty"`
+	HeldSince *time.Time `json:"held_since,omitempty"`
+	Pausing   bool       `json:"pausing,omitempty"`
 	// RetryOf is the run this one retries; RetriedBy the run that retries
 	// this one.
 	RetryOf     string          `json:"retry_of,omitempty"`
@@ -401,6 +409,9 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/runs/{id}/stop", d.handleStop)
 	mux.HandleFunc("POST /v1/runs/{id}/abort", d.handleAbort)
 	mux.HandleFunc("POST /v1/runs/{id}/pause", d.handlePause)
+	mux.HandleFunc("POST /v1/endpoints/{name}/pause", d.handleEndpointPause)
+	mux.HandleFunc("POST /v1/endpoints/{name}/resume", d.handleEndpointResume)
+	mux.HandleFunc("GET /v1/endpoints/{name}", d.handleEndpointState)
 	mux.HandleFunc("POST /v1/runs/{id}/resume", d.handleResume)
 	mux.HandleFunc("GET /v1/compare", d.handleCompare)
 	mux.HandleFunc("GET /v1/report/census", d.handleCensus)
@@ -593,6 +604,7 @@ func (d *Daemon) status(ctx context.Context) (Status, error) {
 		d.mu.Unlock()
 		st.Queue = append(st.Queue, e)
 	}
+	st.Endpoints = d.pausedEndpoints()
 	return st, nil
 }
 
@@ -1085,6 +1097,12 @@ func (d *Daemon) queuedView(it store.QueueItem) RunView {
 	v := RunView{ID: it.RunID, State: "queued", Batch: it.Batch, Task: it.Task, Arm: it.Arm, Lane: it.Lane}
 	if f := d.flight(it.RunID); f != nil {
 		v.State, v.StartedAt = "running", f.started
+		held, since, pausing := f.holdState()
+		v.Held, v.Pausing = held, pausing
+		if held {
+			s := since.UTC()
+			v.HeldSince = &s
+		}
 	}
 	return v
 }
@@ -1591,19 +1609,22 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) handleAbort(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	f := d.flight(id)
+	if f == nil {
+		fail(w, http.StatusNotFound, "run %s is not in flight", id)
+		return
+	}
+	started := f.started.UTC()
+	const lost = "its work is lost; `automaticum run pause` keeps a run and frees its endpoint"
 	if dryRun(r) {
-		if d.flight(id) == nil {
-			fail(w, http.StatusNotFound, "run %s is not in flight", id)
-			return
-		}
-		reply(w, http.StatusOK, Done{RunID: id, State: "aborting", DryRun: true})
+		reply(w, http.StatusOK, Done{RunID: id, State: "aborting", DryRun: true, Detail: lost, StartedAt: &started})
 		return
 	}
 	if !d.Abort(id) {
 		fail(w, http.StatusNotFound, "run %s is not in flight", id)
 		return
 	}
-	reply(w, http.StatusAccepted, Done{RunID: id, State: "aborting"})
+	reply(w, http.StatusAccepted, Done{RunID: id, State: "aborting", Detail: lost, StartedAt: &started})
 }
 
 // holder is what pausing needs of the runner of runs; *run.Executor is one.
@@ -1653,7 +1674,7 @@ func (d *Daemon) handlePause(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, Done{RunID: id, State: "pausing", DryRun: true, Detail: detail})
 		return
 	}
-	if err := h.Hold(id); err != nil {
+	if err := d.holdRun(h, f); err != nil {
 		fail(w, http.StatusConflict, "%v", err)
 		return
 	}
@@ -1734,7 +1755,12 @@ func (d *Daemon) handleResume(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, Done{RunID: id, State: "resuming", DryRun: true, Detail: detail})
 		return
 	}
-	if err := h.Release(id); err != nil {
+	if f := d.flight(id); f != nil {
+		if err := d.releaseRun(h, f); err != nil {
+			fail(w, http.StatusConflict, "run %s stays held: %v", id, err)
+			return
+		}
+	} else if err := h.Release(id); err != nil {
 		fail(w, http.StatusInternalServerError, "%v", err)
 		return
 	}

@@ -22,6 +22,7 @@ const (
 const (
 	DefaultTaskV2From = "20260911-155111-0213" // 400 frames, must reach play
 	DefaultTaskV3From = "20260930-131610-0411" // compiled oracle with traps
+	DefaultTaskV4From = "20261120-110845-0433" // oracle v6 (D161)
 )
 
 // MapVerdict maps a verdict word of the old harness to a verdict. ok is
@@ -44,12 +45,14 @@ func MapVerdict(word string) (v Verdict, ok bool) {
 
 // TaskVersionFor returns the task version of a run of the main lane from its
 // id.
-func TaskVersionFor(runID, v2From, v3From string) int {
+func TaskVersionFor(runID, v2From, v3From, v4From string) int {
 	id := RunIDPattern.FindString(runID)
 	if id == "" {
 		id = runID
 	}
 	switch {
+	case id >= v4From:
+		return 4
 	case id >= v3From:
 		return 3
 	case id >= v2From:
@@ -178,13 +181,15 @@ func taskVersionOf(src RunSource, m *runMeta, o *Options) (version int, reason s
 	if id == "" {
 		id = src.ID
 	}
-	switch version = TaskVersionFor(id, o.TaskV2From, o.TaskV3From); version {
+	switch version = TaskVersionFor(id, o.TaskV2From, o.TaskV3From, o.TaskV4From); version {
 	case 1:
 		reason = "before " + o.TaskV2From + ": 30-frame oracle"
 	case 2:
 		reason = "from " + o.TaskV2From + ": 400 frames, must reach play"
 	case 3:
 		reason = "from " + o.TaskV3From + ": compiled oracle with game-logic traps"
+	case 4:
+		reason = "from " + o.TaskV4From + ": oracle v6"
 	}
 	return version, reason
 }
@@ -513,4 +518,21 @@ func markComplete(r *Run) error {
 	}
 	r.Provenance = b
 	return nil
+}
+
+// oracleGeneration is the task version a build file's oracle_version names:
+// 3 for "v3", 4 for "v6" (D161), 0 for anything else, which names none (the
+// two earlier oracles wrote no version).
+func oracleGeneration(field string) int {
+	f := strings.Fields(field)
+	if len(f) == 0 {
+		return 0
+	}
+	switch f[0] {
+	case "v3":
+		return 3
+	case "v6":
+		return 4
+	}
+	return 0
 }

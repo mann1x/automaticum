@@ -151,4 +151,7 @@ type Done struct {
 	State  string `json:"state"`
 	DryRun bool   `json:"dry_run,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// StartedAt is when an aborted run started: what an abort loses
+	// (D163).
+	StartedAt *time.Time `json:"started_at,omitempty"`
 }

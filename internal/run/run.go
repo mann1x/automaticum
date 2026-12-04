@@ -23,6 +23,7 @@ import (
 
 	"github.com/mann1x/automaticum/internal/config"
 	"github.com/mann1x/automaticum/internal/docker"
+	"github.com/mann1x/automaticum/internal/human"
 	"github.com/mann1x/automaticum/internal/sdk"
 	"github.com/mann1x/automaticum/internal/store"
 	"github.com/mann1x/automaticum/internal/store/blob"
@@ -693,6 +694,10 @@ func (x *Executor) Execute(ctx context.Context, req Request) (*store.Run, error)
 	started := res.ID != "" && !res.Started.IsZero()
 	var guardStop *GuardStop
 	switch {
+	case errors.Is(cause, ErrOperatorAbort) && started:
+		// What the abort cost, in the reason, so that reports show it
+		// (D163): the run's time, less what it spent held.
+		facts.Aborted = fmt.Sprintf("%s: %s of work lost", cause.Error(), human.Duration((time.Since(r.StartedAt) - held).Round(time.Second)))
 	case errors.Is(cause, ErrOperatorAbort), errors.Is(cause, ErrDaemonStop):
 		facts.Aborted = cause.Error()
 	case errors.As(cause, &guardStop):

@@ -249,7 +249,10 @@ func staleLaneScript(root string) (string, error) {
 // oracle's own report has the reached_playing field.
 func laneTaskVersion(m *runMeta) (version int, reason string) {
 	if m.build != nil {
-		if m.build.Fields["oracle_version"] == "v3" {
+		switch oracleGeneration(m.build.Fields["oracle_version"]) {
+		case 4:
+			return 4, "build.txt names oracle version v6"
+		case 3:
 			return 3, "build.txt names oracle version v3"
 		}
 		if expect := m.build.Fields["expect"]; expect != "" {
