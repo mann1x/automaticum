@@ -1744,16 +1744,17 @@
       "error_message": "make test: TestRealCorpusDryRun: set native Dirs 463 want 438; set discarded 6 want 3; mapped verdicts of the native loop PASS 306 want 282",
       "file": "internal/legacyimport/import_test.go",
       "root_cause": "the test pins run counts of the live legacy corpus, which has grown since the pin (the old harness still adds runs); the verdict-file reproduction (T3) still passes",
-      "fix": "not changed in the D160 work: reported to the user; re-pinning the counts is a separate change. The other make test steps were run by hand (all ok), since make stops at the first failing step",
+      "fix": "2026-12-04: re-pinned to the corpus of 2026-12-04 after checking the growth is consistent (verdict file 424->449 lines, +24 FIXED +1 TIMEOUT; native dirs +25; discarded +3 unfinished -> ABORTED +3; main lane 474->502; second pass, clock list and sibling lanes unchanged; T3 still exact). Found while re-pinning: all 28 new runs (0433 on) carry build.txt oracle_version v6, which 100 section 3 does not name; filed under task version 3 and reported inconsistent; whether v6 is a task version 4 is the owner's call, not changed",
       "tags": [
         "make-test",
         "legacyimport",
         "live-corpus",
-        "pinned-counts"
+        "pinned-counts",
+        "oracle-v6"
       ],
       "related_bugs": [],
       "occurrences": 1,
-      "last_seen": "2026-12-04T00:30:00+01:00"
+      "last_seen": "2026-12-04T14:30:00+01:00"
     }
   ]
 }

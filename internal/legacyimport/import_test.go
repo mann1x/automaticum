@@ -684,9 +684,13 @@ func parseLanes(list string) []Lane {
 // path to keep the report. Sibling lanes are covered when they are
 // configured and present.
 //
-// The numbers asserted here were taken from the corpus on 2026-10-13. The
-// old harness is paused, not retired: if it runs again they will move, and
-// the verdict-file check at the end is the part that must keep holding.
+// The numbers asserted here were taken from the corpus on 2026-12-04
+// (first pinned 2026-10-13; the old harness has since added 25 native runs
+// and 3 discarded ones, run 0433 onward, whose build.txt says
+// oracle_version "v6", a generation 100 §3 does not name: the import files
+// them under task version 3 and reports each as inconsistent). The old
+// harness is paused, not retired: if it runs again they will move, and the
+// verdict-file check at the end is the part that must keep holding.
 func TestRealCorpusDryRun(t *testing.T) {
 	root, archive, configured := legacyPaths(t)
 	if root == "" {
@@ -732,7 +736,7 @@ func TestRealCorpusDryRun(t *testing.T) {
 		lines, malformed int
 		words            map[string]int
 	}{
-		SetNative: {424, 1, map[string]int{"FIXED": 284, "broken": 96, "TIMEOUT": 24, "ABORTED": 19}},
+		SetNative: {449, 1, map[string]int{"FIXED": 308, "broken": 96, "TIMEOUT": 25, "ABORTED": 19}},
 		SetAtomic: {13, 0, map[string]int{"FIXED": 13}},
 		SetTeams:  {6, 0, map[string]int{"FIXED": 5, "broken": 1}},
 	}
@@ -751,10 +755,10 @@ func TestRealCorpusDryRun(t *testing.T) {
 		t.Errorf("%d verdict files of the main lane checked", checked)
 	}
 	wantSets := map[string]Counts{
-		SetNative:    {Dirs: 438, Finished: 418, Imported: 438},
+		SetNative:    {Dirs: 463, Finished: 443, Imported: 463},
 		SetAtomic:    {Dirs: 21, Finished: 13, Imported: 21},
 		SetTeams:     {Dirs: 6, Finished: 6, Imported: 6},
-		SetDiscarded: {Dirs: 3, Finished: 1, Imported: 3},
+		SetDiscarded: {Dirs: 6, Finished: 1, Imported: 6},
 		SetAbandoned: {Dirs: 6, Finished: 5, Imported: 6},
 	}
 	for k, want := range wantSets {
@@ -769,7 +773,7 @@ func TestRealCorpusDryRun(t *testing.T) {
 	if rep.InvalidByTable != 8 || rep.RemappedAborted != 6 || rep.RemappedTimeout != 9 {
 		t.Errorf("second pass: %d invalid by table, %d re-mapped to ABORTED, %d to TIMEOUT", rep.InvalidByTable, rep.RemappedAborted, rep.RemappedTimeout)
 	}
-	if got, want := rep.Verdicts[SetNative], (map[string]int{"PASS": 282, "FAIL": 75, "TIMEOUT": 33, "ABORTED": 42, "INVALID": 15}); !reflect.DeepEqual(got, want) {
+	if got, want := rep.Verdicts[SetNative], (map[string]int{"PASS": 306, "FAIL": 75, "TIMEOUT": 34, "ABORTED": 45, "INVALID": 15}); !reflect.DeepEqual(got, want) {
 		t.Errorf("mapped verdicts of the native loop: %v, want %v", got, want)
 	}
 	if got, want := rep.Verdicts[SetAtomic], (map[string]int{"PASS": 13, "ABORTED": 8}); !reflect.DeepEqual(got, want) {
@@ -812,7 +816,7 @@ func TestRealCorpusDryRun(t *testing.T) {
 			t.Errorf("run %s: task version %d, stale lane script %v", r.ID, r.TaskVersion, r.StaleLaneScript)
 		}
 	}
-	if perLane[MainLane] != 474 {
+	if perLane[MainLane] != 502 {
 		t.Errorf("%d runs in the main lane", perLane[MainLane])
 	}
 	if len(lanes) == 0 {
