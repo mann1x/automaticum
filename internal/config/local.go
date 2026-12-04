@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -242,6 +243,11 @@ type Lane struct {
 	CPUs     float64 `toml:"cpus"`
 	MemoryGB float64 `toml:"memory_gb"`
 	Pids     int64   `toml:"pids"`
+	// Cpuset pins the lane's containers to these host CPUs ("0-15",
+	// "0-3,8"), Docker's --cpuset-cpus, beside the cpus quota: so that a
+	// lane keeps off the cores another job on the host is pinned to
+	// (D160). Empty: any CPU, as before.
+	Cpuset string `toml:"cpuset"`
 	// Labels place runs (D122): a run whose task or arm `requires`
 	// key=value pairs goes only to a lane with all of them.
 	Labels map[string]string `toml:"labels"`
@@ -457,6 +463,9 @@ func LoadLocal(dir string) (*Local, error) {
 		}
 		if ln.CPUs <= 0 || ln.MemoryGB <= 0 || ln.Pids <= 0 {
 			bad("lane %s: cpus, memory_gb and pids must be stated and positive", ln.Name)
+		}
+		if ln.Cpuset != "" && !ValidCpuset(ln.Cpuset) {
+			bad("lane %s: cpuset %q is not a list of CPUs and ranges such as \"0-15\" or \"0-3,8\"", ln.Name, ln.Cpuset)
 		}
 		if len(ln.Endpoints) == 0 {
 			bad("lane %s: no endpoints", ln.Name)
@@ -725,4 +734,24 @@ func ForwardProblems(e *Endpoint) []string {
 		out = append(out, fmt.Sprintf("forward_to needs base_url to name an address of this host that a container reaches (the Docker bridge's gateway), not %q", lh))
 	}
 	return out
+}
+
+// ValidCpuset says s is a cpuset as Docker takes it: CPU numbers and
+// ascending ranges, comma separated ("0-15", "0-3,8,10-11"). Whether the
+// host has those CPUs only the engine knows, when the container is made.
+func ValidCpuset(s string) bool {
+	for _, part := range strings.Split(s, ",") {
+		lo, hi, isRange := strings.Cut(part, "-")
+		a, err := strconv.Atoi(lo)
+		if err != nil || a < 0 || lo != strconv.Itoa(a) {
+			return false
+		}
+		if isRange {
+			b, err := strconv.Atoi(hi)
+			if err != nil || b < a || hi != strconv.Itoa(b) {
+				return false
+			}
+		}
+	}
+	return true
 }

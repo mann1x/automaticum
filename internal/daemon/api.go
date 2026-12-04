@@ -206,8 +206,11 @@ type RunView struct {
 	Thinking      string    `json:"thinking,omitempty"`
 	SDKRelease    string    `json:"sdk_release,omitempty"`
 	// Seed is the run's own sampler seed from its batch's seed list (D159).
-	Seed     *int `json:"seed,omitempty"`
-	Imported bool `json:"imported,omitempty"`
+	Seed *int `json:"seed,omitempty"`
+	// Cpuset is the host CPUs the run's lane pinned its containers to
+	// (D160).
+	Cpuset   string `json:"cpuset,omitempty"`
+	Imported bool   `json:"imported,omitempty"`
 	// Paused says that the run was held at least once; the time held is
 	// not in its wall time (050 §4).
 	Paused bool `json:"paused,omitempty"`
@@ -320,7 +323,25 @@ func view(r *store.Run, full bool) RunView {
 		v.ResolvedArm, v.Provenance = r.Arm, r.Provenance
 	}
 	v.Seed = runSeed(r.Provenance)
+	v.Cpuset = runCpuset(r.Provenance)
 	return v
+}
+
+// runCpuset is the cpuset a run's lane pinned its containers to (D160),
+// as its provenance records it.
+func runCpuset(provenance json.RawMessage) string {
+	if !bytes.Contains(provenance, []byte(`"cpuset":`)) {
+		return ""
+	}
+	var p struct {
+		Container struct {
+			Cpuset string `json:"cpuset"`
+		} `json:"container"`
+	}
+	if json.Unmarshal(provenance, &p) != nil {
+		return ""
+	}
+	return p.Container.Cpuset
 }
 
 // runSeed is the seed a run was given by its batch's seed list (D159), as

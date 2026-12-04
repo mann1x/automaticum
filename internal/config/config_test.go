@@ -545,6 +545,12 @@ func TestLocal(t *testing.T) {
 		"price, unknown key":      change("endpoints/e.toml", ep+"[price]\ncurrency = \"EUR\"\nper_request = 1\n"),
 		"archive age, no archive": change("automaticum.toml", daemon+"archive_after_days = 30\n"),
 		"archive age below zero":  change("automaticum.toml", daemon+"archive_root = \"/archive\"\narchive_after_days = -1\n"),
+		"cpuset, words":           change("lanes/l.toml", lane+"cpuset = \"all\"\n"),
+		"cpuset, falling range":   change("lanes/l.toml", lane+"cpuset = \"15-0\"\n"),
+	}
+	// A lane pinned to host CPUs (D160).
+	if l, err := LoadLocal(local(t, change("lanes/l.toml", lane+"cpuset = \"0-15\"\n"))); err != nil || l.Lanes["l"].Cpuset != "0-15" {
+		t.Errorf("cpuset: %v", err)
 	}
 	if l, err := LoadLocal(local(t, change("automaticum.toml", daemon+"archive_root = \"/archive\"\narchive_after_days = 30\n"))); err != nil || l.Daemon.ArchiveAfterDays != 30 {
 		t.Errorf("archive age: %v", err)
@@ -686,5 +692,16 @@ func TestTokenHash(t *testing.T) {
 	bad, _ := LoadLocal(local(t, with(map[string]string{"automaticum.toml": daemon, "token": "sha256:" + strings.Repeat("z", 64) + "\n"})))
 	if _, err := bad.TokenHash(); err == nil {
 		t.Error("a hash that is not hex was accepted")
+	}
+}
+
+func TestValidCpuset(t *testing.T) {
+	for s, want := range map[string]bool{
+		"0": true, "0-15": true, "0-3,8,10-11": true, "16-31": true,
+		"": false, "all": false, "15-0": false, "0-": false, "-3": false, "0,,1": false, " 0-3": false, "01": false, "0-3 ": false,
+	} {
+		if ValidCpuset(s) != want {
+			t.Errorf("%q: %v", s, !want)
+		}
 	}
 }

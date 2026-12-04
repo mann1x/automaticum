@@ -543,6 +543,9 @@ func runShow(ctx context.Context, args []string) error {
 	} else {
 		line("lane", r.Lane)
 	}
+	if r.Cpuset != "" {
+		line("cpuset", r.Cpuset+", the lane's (D160)")
+	}
 	line("endpoint", r.Endpoint)
 	line("model", strings.TrimSpace(r.Provider+" "+r.Model))
 	line("thinking", r.Thinking)

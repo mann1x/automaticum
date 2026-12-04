@@ -337,6 +337,9 @@ type Spec struct {
 	MemoryBytes int64
 	NanoCPUs    int64
 	PidsLimit   int64
+	// CpusetCpus pins the container to these host CPUs ("0-15"); empty
+	// means any.
+	CpusetCpus string
 	// ReadOnlyRoot mounts the container's root filesystem read-only.
 	ReadOnlyRoot bool
 	Labels       map[string]string
@@ -371,6 +374,7 @@ func (c *Client) Create(ctx context.Context, s Spec) (string, error) {
 		MemorySwap     int64             `json:",omitempty"`
 		NanoCpus       int64             `json:",omitempty"`
 		PidsLimit      int64             `json:",omitempty"`
+		CpusetCpus     string            `json:",omitempty"`
 		ReadonlyRootfs bool              `json:",omitempty"`
 		Init           bool
 		CapDrop        []string
@@ -379,7 +383,7 @@ func (c *Client) Create(ctx context.Context, s Spec) (string, error) {
 	}
 	hc := hostConfig{
 		Tmpfs: s.Tmpfs, NetworkMode: s.Network, Memory: s.MemoryBytes, MemorySwap: s.MemoryBytes,
-		NanoCpus: s.NanoCPUs, PidsLimit: s.PidsLimit, ReadonlyRootfs: s.ReadOnlyRoot,
+		NanoCpus: s.NanoCPUs, PidsLimit: s.PidsLimit, CpusetCpus: s.CpusetCpus, ReadonlyRootfs: s.ReadOnlyRoot,
 		// An init process reaps what the agent's commands leave behind, and
 		// a container has no use for any capability it is not given, or
 		// for gaining privileges.

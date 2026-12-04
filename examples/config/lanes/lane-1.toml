@@ -7,4 +7,5 @@ pids = 1024
 # labels = { gpu = "rtx-3090" }      # matched against a task's or arm's requires (D122)
 # busy_command = ["/usr/local/bin/gpu-in-use", "0"]   # exit 0: busy, the run waits (D123)
 # busy_timeout_s = 10
+# cpuset = "0-15"                    # host CPUs its containers run on, beside the cpus quota (D160)
 # quarantine_after = 10              # infrastructure failures in a row (D124); 0 never

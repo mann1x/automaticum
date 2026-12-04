@@ -339,6 +339,9 @@ type provenance struct {
 		// asks for less (D112).
 		CPUs        float64 `json:"cpus,omitempty"`
 		MemoryBytes int64   `json:"memory_bytes,omitempty"`
+		// Cpuset is the host CPUs the lane pins its containers to, the
+		// oracle's included (D160); empty when it pins none.
+		Cpuset string `json:"cpuset,omitempty"`
 		// Changes is what the agent's container wrote in its own
 		// filesystem, outside the workspace and the harness's mounts (070
 		// §4, integrity); nil when they could not be read.
@@ -479,7 +482,7 @@ func (x *Executor) Execute(ctx context.Context, req Request) (*store.Run, error)
 	user, caps := task.As(t.RunAs, lane.User)
 	nanoCPUs, memory := task.Resources(t.Limits, lane.CPUs, int64(lane.MemoryGB*(1<<30)))
 	p.Container.User, p.Container.Capabilities = user, caps
-	p.Container.CPUs, p.Container.MemoryBytes = float64(nanoCPUs)/1e9, memory
+	p.Container.CPUs, p.Container.MemoryBytes, p.Container.Cpuset = float64(nanoCPUs)/1e9, memory, lane.Cpuset
 	key, err := x.Local.APIKey(endpoint)
 	if err != nil {
 		facts.Skipped = "the endpoint's key cannot be read"
@@ -600,7 +603,7 @@ func (x *Executor) Execute(ctx context.Context, req Request) (*store.Run, error)
 		// exec: the agent's own builds and tests (go test, cargo test, a
 		// task's run_tests checker) put programs in /tmp and run them.
 		Tmpfs:       map[string]string{"/tmp": "exec"},
-		MemoryBytes: memory, NanoCPUs: nanoCPUs, PidsLimit: lane.Pids,
+		MemoryBytes: memory, NanoCPUs: nanoCPUs, PidsLimit: lane.Pids, CpusetCpus: lane.Cpuset,
 		Collect: collected,
 		Changes: true,
 		Labels:  map[string]string{"automaticum": "run", "automaticum.run": r.ID, "automaticum.lane": req.Lane},
@@ -754,7 +757,7 @@ func (x *Executor) Execute(ctx context.Context, req Request) (*store.Run, error)
 	}
 
 	// The endpoint must still be what it was.
-	octx := context.WithoutCancel(ctx)
+	octx := task.WithCpuset(context.WithoutCancel(ctx), lane.Cpuset)
 	if afterID, err := Probe(octx, x.http(), endpoint, key, a.Model.Model); err != nil {
 		note("probing the endpoint after the run: %v", err)
 	} else {

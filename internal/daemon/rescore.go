@@ -282,7 +282,11 @@ func (d *Daemon) startRescores(ctx context.Context, wg *sync.WaitGroup) {
 			wg.Add(1)
 			go func(j *RescoreJob, it RescoreItem) {
 				defer wg.Done()
-				err := d.rescoreOne(ctx, it.Run)
+				octx := ctx
+				if ln := d.Local.Lane(it.Lane); ln != nil {
+					octx = task.WithCpuset(ctx, ln.Cpuset) // the run's lane's CPUs (D160)
+				}
+				err := d.rescoreOne(octx, it.Run)
 				d.mu.Lock()
 				delete(d.rescoring, it.Lane)
 				if err == nil || ctx.Err() == nil {

@@ -63,6 +63,9 @@ func laneShow(ctx context.Context, args []string) error {
 	ln := v.Config
 	fmt.Printf("lane %s on %s: %s\n", v.Lane, ln.Host, v.State)
 	fmt.Printf("  endpoints %s; user %s; %g CPUs, %g GB memory, %d processes\n", strings.Join(ln.Endpoints, ", "), ln.User, ln.CPUs, ln.MemoryGB, ln.Pids)
+	if ln.Cpuset != "" {
+		fmt.Printf("  cpuset %s: its containers run only on these host CPUs\n", ln.Cpuset)
+	}
 	if v.RunID != "" {
 		fmt.Printf("  run %s: %s on %s, for %s\n", v.RunID, v.Arm, v.Task, ago(v.Since))
 	}

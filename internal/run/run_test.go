@@ -657,6 +657,31 @@ func TestRunSeed(t *testing.T) {
 	}
 }
 
+// A lane pinned to host CPUs pins the run's container and its oracle to
+// them, and the run records it (D160); a lane that pins none sends none.
+func TestLaneCpuset(t *testing.T) {
+	for _, cpuset := range []string{"0-1", ""} {
+		w := newWorld(t)
+		w.x.Local.Lanes["lane-1"].Cpuset = cpuset
+		w.engine.runner = func(_ context.Context, s docker.Spec, out io.Writer) (docker.Result, error) {
+			os.WriteFile(filepath.Join(mountOf(s, containerWorkspace), "answer.txt"), []byte("The answer is 42.\n"), 0o644)
+			io.WriteString(out, `{"k":"event","event":{}}`+"\n"+endLine(OutcomeCompleted, ""))
+			return docker.Result{}, nil
+		}
+		_, p := w.run(t, context.Background())
+		if len(w.engine.specs) < 2 {
+			t.Fatalf("%q: containers %d", cpuset, len(w.engine.specs))
+		}
+		agent, oracle := w.engine.specs[0], w.engine.specs[1]
+		if agent.CpusetCpus != cpuset || oracle.CpusetCpus != cpuset || p.Container.Cpuset != cpuset {
+			t.Errorf("%q: agent %q, oracle %q, recorded %q", cpuset, agent.CpusetCpus, oracle.CpusetCpus, p.Container.Cpuset)
+		}
+		if agent.NanoCPUs != 2e9 {
+			t.Errorf("%q: the quota went: %d", cpuset, agent.NanoCPUs)
+		}
+	}
+}
+
 // A task that runs as root, sets its own limits and collects a directory
 // of the agent's container (D110, D111, D112).
 func TestRootLimitsCollect(t *testing.T) {

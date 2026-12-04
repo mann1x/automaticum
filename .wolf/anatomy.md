@@ -685,3 +685,8 @@
 ## internal/daemon/
 
 - `seeds_test.go` — TestStartSeeds, TestRunSeedsReachRunsAndRetries, TestComparePairsBySeed, TestBasisSeedList (D159) (~1600 tok)
+- `cpuset_test.go` — TestRunCpuset: run show's cpuset from the provenance (D160) (~200 tok)
+
+## internal/docker/
+
+- `create_test.go` — TestCreateHostConfig: limits and the cpuset reach the engine's HostConfig, on a fake engine socket (D160) (~450 tok)

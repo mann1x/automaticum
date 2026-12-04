@@ -80,11 +80,15 @@ func TestRescore(t *testing.T) {
 	release := make(chan struct{})
 	var mu sync.Mutex
 	seen := 0
+	cpusets := map[string]bool{}
 	g.d.Blobs, g.d.Store, g.d.RunsDir = blobs, blobs.Put, t.TempDir()
+	// The lane is pinned to host CPUs: its rescore oracles are too (D160).
+	g.d.Local.Lane("lane-1").Cpuset = "2-3"
 	g.d.Oracle = func(ctx context.Context, tk *task.Task, o *task.Oracle, ws string, _ map[string]string) (task.OracleResult, error) {
 		mu.Lock()
 		seen++
 		first := seen == 1
+		cpusets[task.CpusetOf(ctx)] = true
 		mu.Unlock()
 		if first {
 			<-release
@@ -209,6 +213,11 @@ func TestRescore(t *testing.T) {
 	if code := g.call("POST", "/v1/batches/"+cell.Batch+"/rescore", nil, nil); code != 202 {
 		t.Errorf("a second rescore after the first: %d", code)
 	}
+	mu.Lock()
+	if len(cpusets) != 1 || !cpusets["2-3"] {
+		t.Errorf("the rescore oracles' cpusets: %v", cpusets)
+	}
+	mu.Unlock()
 }
 
 // TestChangedInstalls: a rescore judges the agent's copy of an installed

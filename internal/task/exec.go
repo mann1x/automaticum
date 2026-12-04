@@ -52,6 +52,24 @@ func As(runAs, laneUser string) (string, []string) {
 	return laneUser, nil
 }
 
+type cpusetKey struct{}
+
+// WithCpuset gives the oracles run with ctx the lane's cpuset (D160): an
+// oracle at the end of a run or for a rescore runs on the run's lane, and
+// keeps to the CPUs the lane is pinned to. Empty: any CPU.
+func WithCpuset(ctx context.Context, cpuset string) context.Context {
+	if cpuset == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, cpusetKey{}, cpuset)
+}
+
+// CpusetOf is the cpuset WithCpuset gave ctx, or "".
+func CpusetOf(ctx context.Context) string {
+	s, _ := ctx.Value(cpusetKey{}).(string)
+	return s
+}
+
 // Resources are the limits a task's container gets, given the lane's
 // (zero: none): the task's own where it sets them, never more than the
 // lane's (D112).
@@ -361,7 +379,7 @@ func (e *Env) RunOracle(ctx context.Context, t *Task, o *Oracle, workspace strin
 		Image: o.Image, Cmd: o.Command, User: user, CapAdd: caps, Network: "none", WorkDir: "/w", ReadOnlyRoot: true,
 		Mounts:   mounts,
 		Tmpfs:    tmpfs,
-		NanoCPUs: cpus, MemoryBytes: mem,
+		NanoCPUs: cpus, MemoryBytes: mem, CpusetCpus: CpusetOf(ctx),
 		Labels: map[string]string{"automaticum": "oracle"},
 	}, timeout, &out, &out, nil)
 	res.Duration = time.Since(start)

@@ -1,6 +1,6 @@
 # 030 — Configuration
 
-**Status:** draft 0.32, 2026-11-20.
+**Status:** draft 0.33, 2026-12-04.
 
 ## 1. Rules
 
@@ -89,6 +89,15 @@ against a run's `requires`, D122), `busy_command` and `busy_timeout_s`
 `automaticum.toml` may say `quarantine_after` (10 unless set, 0 never),
 and its `[notify] events` takes `lane`. An arm may say `requires` (D122);
 it is left out of the arm's identity.
+
+**As built (2026-12-04, D160):** a lane's file may say `cpuset` (`"0-15"`,
+`"0-3,8"`: CPU numbers and ascending ranges, as Docker's `--cpuset-cpus`
+takes them; checked when the configuration loads, while whether the host
+has those CPUs is the engine's to say when the container is made). The
+run's container is pinned to those CPUs beside the `cpus` quota, and so is
+the oracle at the end of the run and in a rescore; the run records it
+(`container.cpuset`, `run show`), and `lane show` and `lane ls` show it.
+Unset, a lane's containers may use any CPU, as before.
 
 ## 3. Images
 

@@ -494,10 +494,14 @@ func laneLs(_ context.Context, args []string) error {
 		return printJSON(out)
 	}
 	w := table()
-	fmt.Fprintln(w, "LANE\tHOST\tENDPOINTS\tUSER\tCPUS\tMEMORY GB\tPIDS")
+	fmt.Fprintln(w, "LANE\tHOST\tENDPOINTS\tUSER\tCPUS\tMEMORY GB\tPIDS\tCPUSET")
 	for _, n := range names {
 		ln := l.Lanes[n]
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%g\t%g\t%d\n", n, ln.Host, strings.Join(ln.Endpoints, ","), ln.User, ln.CPUs, ln.MemoryGB, ln.Pids)
+		cpuset := ln.Cpuset
+		if cpuset == "" {
+			cpuset = "-"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%g\t%g\t%d\t%s\n", n, ln.Host, strings.Join(ln.Endpoints, ","), ln.User, ln.CPUs, ln.MemoryGB, ln.Pids, cpuset)
 	}
 	return w.Flush()
 }
