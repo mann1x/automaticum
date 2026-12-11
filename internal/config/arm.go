@@ -65,6 +65,11 @@ type Model struct {
 	// OutputTokens is the output budget per request; 0 leaves it to the
 	// SDK's own rule (three quarters of the window, capped).
 	OutputTokens *int `toml:"output_tokens" json:"output_tokens"`
+	// RequestTimeoutS is how long the SDK waits for a model request, as the
+	// plugin's "Request Timeout": the provider configuration's timeoutMs,
+	// which the SDK applies on Ollama and xOllama only. Left out, the SDK's
+	// own 300 s (D164).
+	RequestTimeoutS *int `toml:"request_timeout_s" json:"request_timeout_s,omitempty"`
 }
 
 // Thinking is who owns the thinking settings, and what they are.
@@ -83,6 +88,12 @@ type Thinking struct {
 	// struggle checks look for in a block (D164). Empty sends nothing: the
 	// server's own, or the one the model tag declares, applies.
 	BudgetMessage string `toml:"budget_message" json:"budget_message,omitempty"`
+	// Level is the plugin's "Reasoning effort", the model's own thinking
+	// level where its template states levels: the SDK's sampling
+	// reasoningLevel, sent to Ollama as think: <level> and to an
+	// OpenAI-compatible server as reasoning_effort. It is not the effort
+	// above, which is the plugin's "Thinking budget" (D164).
+	Level string `toml:"level" json:"level,omitempty"`
 	// ReasoningHistory is how much of the model's earlier reasoning the SDK
 	// sends back in the history: "auto" (the SDK measures what the
 	// server's template does with it), "all", "last" or "none".
@@ -108,6 +119,10 @@ type Sampler struct {
 	FrequencyPenalty *float64 `toml:"frequency_penalty" json:"frequency_penalty,omitempty"`
 	Seed             *int     `toml:"seed" json:"seed,omitempty"`
 	Stop             []string `toml:"stop" json:"stop,omitempty"`
+	// NumKeep (n_keep on llama-server) and NumGPU (Ollama only), as the
+	// plugin's sampler offers them (D164).
+	NumKeep *int `toml:"num_keep" json:"num_keep,omitempty"`
+	NumGPU  *int `toml:"num_gpu" json:"num_gpu,omitempty"`
 }
 
 // Agent holds the agent settings that are not guards.
@@ -148,6 +163,30 @@ type Agent struct {
 	// D155). Left out, it is "auto": the extension's choice, with the
 	// model's family asked of an Ollama or xOllama server.
 	PromptTemplate *PromptTemplate `toml:"prompt_template" json:"prompt_template,omitempty"`
+	// ToolResultFormat is the plugin's "Tool Results": "text" or "json".
+	// Left out, the SDK's own (D164).
+	ToolResultFormat string `toml:"tool_result_format" json:"tool_result_format,omitempty"`
+	// ReadLimit is the plugin's "Read size limit (characters)": a file read
+	// longer than this is refused; 0 is the switch "Refuse oversized reads"
+	// off. Left out, the SDK's own (24,000) (D164).
+	ReadLimit *int `toml:"read_limit" json:"read_limit,omitempty"`
+	// Language is the plugin's "Preferred Language": anything but English
+	// adds "# Preferred Language / Speak in <language>." to the system
+	// prompt, as the extension does (D164).
+	Language string `toml:"language" json:"language,omitempty"`
+	// Notices are the plugin's generation notices on opencoti and xOllama:
+	// texts the server puts into the reasoning or the answer at the steps
+	// given (D164).
+	Notices *Notices `toml:"notices" json:"notices,omitempty"`
+}
+
+// Notices is the provider configuration's notices (opencoti, xOllama).
+type Notices struct {
+	Enabled         *bool    `toml:"enabled" json:"enabled,omitempty"`
+	ThinkSteps      []int    `toml:"think_steps" json:"think_steps,omitempty"`
+	AnswerSteps     []int    `toml:"answer_steps" json:"answer_steps,omitempty"`
+	ThinkTemplates  []string `toml:"think_templates" json:"think_templates,omitempty"`
+	AnswerTemplates []string `toml:"answer_templates" json:"answer_templates,omitempty"`
 }
 
 // PromptTemplate is the system prompt and tool descriptions a session is
@@ -337,6 +376,16 @@ type Compaction struct {
 	CappedThinking     *bool  `toml:"capped_thinking" json:"capped_thinking,omitempty"`
 	// ForceFullFrom forces a full compaction from the nth one on; 0 is off.
 	ForceFullFrom *int `toml:"force_full_from" json:"force_full_from,omitempty"`
+	// The plugin's compaction prompts (Features): empty is the built-in.
+	// A prompt template's "# compaction: <id>" section comes first, as in
+	// the extension (D164).
+	SummaryPrompt            string `toml:"summary_prompt" json:"summary_prompt,omitempty"`
+	FullSummaryPrompt        string `toml:"full_summary_prompt" json:"full_summary_prompt,omitempty"`
+	ThinkingSummaryPrompt    string `toml:"thinking_summary_prompt" json:"thinking_summary_prompt,omitempty"`
+	CouncilWriterPrompt      string `toml:"council_writer_prompt" json:"council_writer_prompt,omitempty"`
+	CouncilCriticPrompt      string `toml:"council_critic_prompt" json:"council_critic_prompt,omitempty"`
+	CouncilSynthesizerPrompt string `toml:"council_synthesizer_prompt" json:"council_synthesizer_prompt,omitempty"`
+	CappedThinkingPrompt     string `toml:"capped_thinking_prompt" json:"capped_thinking_prompt,omitempty"`
 }
 
 // Protocol is the change protocol.
@@ -377,6 +426,11 @@ var (
 	// that was never released.
 	releaseRE = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(\+[0-9A-Za-z][0-9A-Za-z.-]*)?$`)
 	histories = map[string]bool{"auto": true, "all": true, "last": true, "none": true}
+	// languages are the plugin's Preferred Language keys (its
+	// shared/Languages.ts); the extension writes the key itself into the
+	// system prompt.
+	languages = map[string]bool{"en": true, "ar": true, "pt-BR": true, "cs": true, "fr": true, "de": true, "hi": true, "hu": true, "it": true,
+		"ja": true, "ko": true, "pl": true, "pt-PT": true, "ru": true, "zh-CN": true, "es": true, "zh-TW": true, "tr": true}
 	efforts   = map[string]bool{"minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
 	extKinds  = map[string]bool{"rules": true, "skills": true, "workflows": true, "plugins": true, "hooks": true}
 )
@@ -518,6 +572,7 @@ func (a *Arm) dropInherited(chain []string) {
 		drop(sw, "thinking.effort", func() { th.Effort = "" })
 		drop(sw, "thinking.budget_tokens", func() { th.BudgetTokens = nil })
 		drop(sw, "thinking.budget_message", func() { th.BudgetMessage = "" })
+		drop(sw, "thinking.level", func() { th.Level = "" })
 		if th.Owner == "tag" {
 			drop(sw, "thinking.enabled", func() { th.Enabled = nil })
 		}
@@ -536,6 +591,8 @@ func (a *Arm) dropInherited(chain []string) {
 		drop(sw, "sampler.frequency_penalty", func() { sm.FrequencyPenalty = nil })
 		drop(sw, "sampler.seed", func() { sm.Seed = nil })
 		drop(sw, "sampler.stop", func() { sm.Stop = nil })
+		drop(sw, "sampler.num_keep", func() { sm.NumKeep = nil })
+		drop(sw, "sampler.num_gpu", func() { sm.NumGPU = nil })
 	}
 }
 
@@ -655,7 +712,7 @@ func (a *Arm) Validate() []string {
 
 	switch a.Thinking.Owner {
 	case "tag":
-		if a.Thinking.Enabled != nil || a.Thinking.Effort != "" || a.Thinking.BudgetTokens != nil || a.Thinking.BudgetMessage != "" {
+		if a.Thinking.Enabled != nil || a.Thinking.Effort != "" || a.Thinking.BudgetTokens != nil || a.Thinking.BudgetMessage != "" || a.Thinking.Level != "" {
 			bad("thinking.owner is \"tag\": the arm must not state thinking values, since none is sent")
 		}
 	case "arm":
@@ -663,14 +720,55 @@ func (a *Arm) Validate() []string {
 		if a.Thinking.Effort != "" && !efforts[a.Thinking.Effort] {
 			bad("thinking.effort %q is not one of minimal, low, medium, high, xhigh, max", a.Thinking.Effort)
 		}
-		if a.Thinking.Enabled != nil && !*a.Thinking.Enabled && (a.Thinking.Effort != "" || a.Thinking.BudgetTokens != nil || a.Thinking.BudgetMessage != "") {
-			bad("thinking is off: effort, budget_tokens and budget_message must not be stated")
+		if a.Thinking.Enabled != nil && !*a.Thinking.Enabled && (a.Thinking.Effort != "" || a.Thinking.BudgetTokens != nil || a.Thinking.BudgetMessage != "" || a.Thinking.Level != "") {
+			bad("thinking is off: effort, budget_tokens, budget_message and level must not be stated")
+		}
+		if l := a.Thinking.Level; l != "" && strings.TrimSpace(l) != l {
+			bad("thinking.level %q has blanks around it", l)
 		}
 		if m := a.Thinking.BudgetMessage; m != "" && strings.TrimSpace(m) == "" {
 			bad("thinking.budget_message is only blanks: leave it out to send none")
 		}
 	default:
 		bad("thinking.owner must be \"tag\" or \"arm\"")
+	}
+	// The plugin's settings that were not arm settings before D164.
+	if t := a.Model.RequestTimeoutS; t != nil {
+		if *t <= 0 {
+			bad("model.request_timeout_s must be positive")
+		} else if !ollamaNative(a.Model.Provider) {
+			bad("model.request_timeout_s: the SDK applies a request timeout on ollama and xollama only, not on %s", a.Model.Provider)
+		}
+	}
+	if s := a.Sampler.NumGPU; s != nil && !ollamaNative(a.Model.Provider) {
+		bad("sampler.num_gpu is an Ollama option: %s does not take it", a.Model.Provider)
+	}
+	if f := a.Agent.ToolResultFormat; f != "" && f != "text" && f != "json" {
+		bad("agent.tool_result_format %q is not text or json", f)
+	}
+	if r := a.Agent.ReadLimit; r != nil && *r < 0 {
+		bad("agent.read_limit must not be negative (0 switches the refusal of oversized reads off)")
+	}
+	if l := a.Agent.Language; l != "" && !languages[l] {
+		bad("agent.language %q is not one of the plugin's: %s", l, strings.Join(sortedTrue(languages), ", "))
+	}
+	if n := a.Agent.Notices; n != nil {
+		if p := a.Model.Provider; p != "opencoti" && p != "xollama" {
+			bad("agent.notices: generation notices are an opencoti and xOllama setting, not %s", p)
+		}
+		for name, steps := range map[string][]int{"think_steps": n.ThinkSteps, "answer_steps": n.AnswerSteps} {
+			if len(steps) > 4 {
+				bad("agent.notices.%s: at most 4 steps", name)
+			}
+			for _, v := range steps {
+				if v < 1 || v > 99 {
+					bad("agent.notices.%s: a step is from 1 to 99, not %d", name, v)
+				}
+			}
+		}
+		if len(n.ThinkTemplates) > 4 || len(n.AnswerTemplates) > 4 {
+			bad("agent.notices: at most 4 templates of each kind")
+		}
 	}
 	need(a.Thinking.ReasoningHistory != "", "thinking.reasoning_history")
 	need(a.Thinking.ReasoningInline != nil, "thinking.reasoning_inline")
@@ -681,7 +779,7 @@ func (a *Arm) Validate() []string {
 	s := &a.Sampler
 	values := s.Temperature != nil || s.TopP != nil || s.TopK != nil || s.MinP != nil || s.TypicalP != nil ||
 		s.RepeatPenalty != nil || s.RepeatLastN != nil || s.PresencePenalty != nil || s.FrequencyPenalty != nil ||
-		s.Seed != nil || len(s.Stop) > 0
+		s.Seed != nil || len(s.Stop) > 0 || s.NumKeep != nil || s.NumGPU != nil
 	switch s.Owner {
 	case "tag":
 		if values || s.Name != "" {
@@ -995,3 +1093,15 @@ func Values(a *Arm) map[string]string {
 
 // templateTextKey is a custom template's text, shown by its sha256.
 const templateTextKey = "agent.prompt_template.text"
+
+// sortedTrue lists a set's members in order.
+func sortedTrue(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k, v := range m {
+		if v {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}

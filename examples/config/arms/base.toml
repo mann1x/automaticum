@@ -18,6 +18,15 @@ checkpoints = true          # extension
 config_extensions = []      # load nothing from the workspace
 bundled_skills = []         # the SDK's three media skills are off
 escalation = false
+# The plugin's other settings, left out here so the SDK's own value applies
+# (D164; docs/audit/2026-12-11-plugin-settings.md):
+# tool_result_format = "text"  # "Tool Results": text or json
+# read_limit = 24000           # "Read size limit"; 0 = "Refuse oversized reads" off
+# language = "de"              # "Preferred Language", the plugin's keys; English adds nothing
+# [agent.notices]              # opencoti and xOllama generation notices
+# enabled = true
+# think_steps = [50, 90]       # 1 to 99, at most 4
+# think_templates = ["..."]    # at most 4
 
 [agent.task_progress]
 enabled = true              # extension
@@ -65,7 +74,9 @@ reasoning_inline = true
 # With owner = "arm": budget_message = "..." is the text the server puts in
 # the reasoning when the thinking budget runs out, as the plugin's
 # "Thinking budget message" (D164). Left out, none is sent: the server's own,
-# or the one the model tag declares, applies.
+# or the one the model tag declares, applies. level = "high" is the plugin's
+# "Reasoning effort", the model's own level (think: <level>, reasoning_effort),
+# not effort, which is its "Thinking budget".
 
 [guards]
 edit_verification = "nudge" # extension
@@ -103,6 +114,11 @@ council = true
 thinking_summary = true
 capped_thinking = true
 force_full_from = 0
+# The plugin's compaction prompts; left out, the built-in. A prompt
+# template's "# compaction: <id>" section comes first (D164):
+# summary_prompt, full_summary_prompt, thinking_summary_prompt,
+# council_writer_prompt, council_critic_prompt, council_synthesizer_prompt,
+# capped_thinking_prompt
 
 [protocol]
 mode = "off"

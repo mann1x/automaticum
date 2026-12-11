@@ -706,3 +706,7 @@
 ## internal/docker/
 
 - `create_test.go` — TestCreateHostConfig: limits and the cpuset reach the engine's HostConfig, on a fake engine socket (D160) (~450 tok)
+
+## docs/audit/
+
+- `2026-12-11-plugin-settings.md` — every setting of the plugin's Settings view at 4.100.316 against the arm field, what a run records and the commit that added it (D164); open rows are O41 (~3500 tok)

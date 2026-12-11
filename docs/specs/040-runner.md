@@ -160,6 +160,18 @@ read-back compares it on its own line; the wire comparison checks it in
 every request (070 §4.1). Releases 4.100.283, 4.100.288 and 4.100.316 all
 carry both fields.
 
+The plugin's other session settings (protocol 15, D164) go where the
+extension puts them: the thinking level in the sampling (`reasoningLevel`),
+`num_keep` and `num_gpu` in the sampling, the request timeout, the read
+limit (`tools.readLimitEnabled`, `tools.readLimitChars`) and the notices in
+the provider configuration, the tool result format as the session's
+`toolResultFormat`, the compaction prompts in compaction (a rendered
+template's `compaction` sections first, as `resolveCompactionPrompt` in the
+extension), and the preferred language as the extension's text appended to
+the system prompt. Each stated one is read back from the resolved
+configuration where the SDK reports it; one left out is not compared, since
+the SDK's own value is not the arm's.
+
 The SDK's environment-driven request capture is not used: it truncates bodies
 at 64 KB unless raised, and it is configured by environment.
 

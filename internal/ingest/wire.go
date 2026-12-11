@@ -304,7 +304,7 @@ func (q *Request) answer(body string) {
 var openAIFields = map[string]string{
 	"temperature": "temperature", "top_p": "top_p", "top_k": "top_k", "min_p": "min_p", "typical_p": "typical_p",
 	"repeat_penalty": "repeat_penalty", "repeat_last_n": "repeat_last_n", "presence_penalty": "presence_penalty",
-	"frequency_penalty": "frequency_penalty", "seed": "seed", "stop": "stop",
+	"frequency_penalty": "frequency_penalty", "seed": "seed", "stop": "stop", "n_keep": "num_keep",
 	"max_tokens": "num_predict", "max_completion_tokens": "num_predict",
 }
 

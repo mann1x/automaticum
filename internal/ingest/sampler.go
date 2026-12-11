@@ -117,6 +117,9 @@ func InEffect(arm *config.Arm, tag string, findings []store.Finding, served floa
 	default:
 		t.Stated, t.Sent = "on", "true"
 	}
+	if th := arm.Thinking; th.Owner == "arm" && th.Level != "" {
+		t.Stated += ", level " + th.Level
+	}
 	for _, d := range devs["think"] {
 		switch d.Kind {
 		case StatedNotSent:

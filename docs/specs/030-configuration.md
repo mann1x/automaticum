@@ -409,6 +409,34 @@ the output limit: max 4/5, high 1/2, medium 1/4, low 1/8, minimal 1/16 on
 llama-server and opencoti; Ollama is asked); `run show` prints the number
 (070 §2).
 
+**Decided by the owner (2026-12-11):** every setting of the plugin that
+reaches an agent session is an arm setting or a stated difference (D164;
+the whole table, setting by setting, is `docs/audit/2026-12-11-plugin-settings.md`).
+Beside the budget message, an arm may state: `thinking.level`, the plugin's
+"Reasoning effort", the model's own level (sampling `reasoningLevel`: Ollama
+`think: <level>`, OpenAI-compatible `reasoning_effort`), which is not
+`thinking.effort` (its "Thinking budget"); `model.request_timeout_s`, its
+"Request Timeout" (the provider configuration's `timeoutMs`, applied by the
+SDK on Ollama and xOllama only, so refused elsewhere); `sampler.num_keep`
+(`n_keep` on llama-server) and `sampler.num_gpu` (Ollama only);
+`agent.tool_result_format`, "Tool Results" (`text` or `json`);
+`agent.read_limit`, the "Read size limit" (0 switches the refusal of
+oversized reads off); `agent.language`, "Preferred Language", one of the
+plugin's language keys, which adds the extension's own two lines to the
+system prompt; `[agent.notices]`, the generation notices of opencoti and
+xOllama (`enabled`, `think_steps`, `answer_steps`, `think_templates`,
+`answer_templates`, the SDK's limits: steps 1 to 99, at most four of each);
+and the compaction prompts `compaction.summary_prompt`,
+`full_summary_prompt`, `thinking_summary_prompt`, `council_writer_prompt`,
+`council_critic_prompt`, `council_synthesizer_prompt` and
+`capped_thinking_prompt`, where a prompt template's `# compaction: <id>`
+section comes first, as in the extension. Each left out sends nothing, so
+the SDK's own value applies and the arm keeps its identity. Settings of the
+editor's own (the terminal, the Library, Memory, the media endpoints) and
+those that need several agents or a person to approve (PolyKV, parallel
+sessions, the change protocol's proposed check) are **Open** (O41): the
+table says which.
+
 ### 5.2 Extending and resolving
 
 - An arm file may **extend** another and override fields. The resolved arm is

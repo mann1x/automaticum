@@ -52,7 +52,7 @@ const maxValues = 8
 // samplerOptions maps the arm's sampler fields to the options of a request.
 var samplerOptions = []string{
 	"temperature", "top_p", "top_k", "min_p", "typical_p", "repeat_penalty",
-	"repeat_last_n", "presence_penalty", "frequency_penalty", "seed", "stop",
+	"repeat_last_n", "presence_penalty", "frequency_penalty", "seed", "stop", "num_keep", "num_gpu",
 }
 
 // ownOptions are options the harness or the SDK sets for reasons other than
@@ -218,7 +218,22 @@ func CompareWire(arm *config.Arm, tag string, reqs []Request) []Deviation {
 			expect("thinking.enabled", "think", false, think)
 			break
 		}
-		if e := arm.Thinking.Effort; e != "" {
+		// The model's thinking level (D164): "think" carries it, on Ollama
+		// and as an OpenAI-compatible reasoning_effort; the effort then
+		// travels as a budget.
+		level := arm.Thinking.Level
+		if level != "" {
+			expect("thinking.level", "think", level, think)
+		}
+		if e := arm.Thinking.Effort; e != "" && level != "" {
+			raw, _ := json.Marshal(e)
+			add(served(Deviation{Kind: StatedNotSent, Field: "options.think_budget", Arm: "thinking.effort", Stated: raw}),
+				func(q *Request) bool {
+					_, share := q.Options["think_budget"]
+					b, ok := q.Options["think_budget_tokens"].(float64)
+					return !share && !(ok && b > 0)
+				})
+		} else if e != "" {
 			raw, _ := json.Marshal(e)
 			// An OpenAI-compatible request carries the effort as a budget
 			// in tokens, which the SDK works out from the output limit.
@@ -228,7 +243,7 @@ func CompareWire(arm *config.Arm, tag string, reqs []Request) []Deviation {
 			}
 			add(served(Deviation{Kind: StatedNotSent, Field: "think", Arm: "thinking.effort", Stated: raw, Sent: first(agent, think)}),
 				func(q *Request) bool { v, _ := think(q); return v != e && !asBudget(q) })
-		} else {
+		} else if level == "" {
 			add(Deviation{Kind: StatedNotSent, Field: "think", Arm: "thinking.enabled", Stated: json.RawMessage("true"), Sent: first(agent, think)},
 				func(q *Request) bool { v, ok := think(q); return !ok || v == false })
 		}

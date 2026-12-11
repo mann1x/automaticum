@@ -976,7 +976,11 @@ as `options.think_budget_message`, Ollama's own name. Where the arm owns
 thinking, a stated `thinking.budget_message` not sent is `stated_not_sent`,
 another one `differs`, and one sent that the arm does not state
 `sent_not_stated`; where the tag owns thinking, any is `sent_not_stated`,
-as before.
+as before. The model's thinking level (`thinking.level`) is compared with
+`think` (Ollama's, or an OpenAI-compatible `reasoning_effort`); with a level
+stated the effort is expected as a budget (`think_budget` or
+`think_budget_tokens`). `num_keep` (llama-server's `n_keep`) and `num_gpu`
+are compared as sampler options.
 
 Two more findings are written at ingest from what the endpoint itself said:
 `model_reloaded`, when the server reports a load of a second or more on any

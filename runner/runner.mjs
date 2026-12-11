@@ -16,7 +16,7 @@ import { mkdir, writeFile as writeFileAsync } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUNDLED_SKILLS_ON_BY_DEFAULT, buildConfig, compareResolved, derivedFromArm, runSeed, unsupported } from "./session.mjs";
+import { BUNDLED_SKILLS_ON_BY_DEFAULT, buildConfig, compareResolved, derivedFromArm, languagePrompt, runSeed, unsupported } from "./session.mjs";
 import { ACT_MODE_CONTINUATION_PROMPT, createSwitchToActModeTool, withSwitchTool } from "./plan.mjs";
 import { guardTrip, limitBreach, reasoningLimitAnswer, stopsOn } from "./guards.mjs";
 import { chromePath, mermaidPath } from "./browser.mjs";
@@ -273,8 +273,8 @@ async function main() {
 		prompt_template_check: templateCheck,
 		model_family_looked_up: template.lookedUp,
 		model_family: template.family ?? null,
-		system_prompt_sha256: sha(firstPrompt),
-		system_prompt_bytes: Buffer.byteLength(firstPrompt),
+		system_prompt_sha256: sha(languagePrompt(firstPrompt, arm.agent.language)),
+		system_prompt_bytes: Buffer.byteLength(languagePrompt(firstPrompt, arm.agent.language)),
 		// The run's own seed from the batch's seed list (D159), or null.
 		seed: runSeed(job) ?? null,
 		lsp: lsp
@@ -354,6 +354,7 @@ async function main() {
 		const own = { ...job, session_id: id, arm: { ...arm, agent: { ...arm.agent, mode } } };
 		const built = buildConfig(own, {
 			systemPrompt: mode === arm.agent.mode ? firstPrompt : promptFor(mode),
+			templateCompaction: template.rendered?.compaction,
 			fetch: wire.fetch,
 			onConfigResolved: (resolved) => {
 				note("config_resolved", { session: id, mode, resolved, derived: derivedFromArm(own, resolved) });

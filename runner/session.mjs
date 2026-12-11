@@ -17,7 +17,38 @@ const SAMPLER_FIELDS = {
 	frequency_penalty: "frequencyPenalty",
 	seed: "seed",
 	stop: "stop",
+	num_keep: "numKeep",
+	num_gpu: "numGpu",
 };
+
+// The compaction prompts a prompt template's "# compaction: <id>" section
+// supplies, by the id the extension reads them by (D164): the template's
+// text first, then the arm's, then the SDK's built-in.
+const TEMPLATE_COMPACTION = {
+	summaryPrompt: ["replay", "summary_prompt"],
+	fullSummaryPrompt: ["full", "full_summary_prompt"],
+	thinkingSummaryPrompt: ["retrospective", "thinking_summary_prompt"],
+	councilWriterPrompt: ["council-writer", "council_writer_prompt"],
+	councilCriticPrompt: ["council-critic", "council_critic_prompt"],
+	councilSynthesizerPrompt: ["council-synthesizer", "council_synthesizer_prompt"],
+};
+
+/** compactionPrompts are the compaction prompts a session is given (D164). */
+export function compactionPrompts(arm, templateCompaction = {}) {
+	const out = {};
+	for (const [key, [id, field]] of Object.entries(TEMPLATE_COMPACTION)) {
+		const text = templateCompaction?.[id]?.trim() ? templateCompaction[id] : arm.compaction[field];
+		if (text?.trim()) out[key] = text;
+	}
+	if (arm.compaction.capped_thinking_prompt?.trim()) out.cappedThinkingPrompt = arm.compaction.capped_thinking_prompt;
+	return out;
+}
+
+/** languagePrompt is what the extension adds for a Preferred Language other than English (D164). */
+export function languagePrompt(systemPrompt, language) {
+	if (!language || language === "en") return systemPrompt;
+	return `${systemPrompt}\n\n# Preferred Language\n\nSpeak in ${language}.`;
+}
 
 // The bundled skills the SDK ships switched on. An arm lists those it wants;
 // the runner switches the others off.
@@ -46,7 +77,7 @@ export function runSeed(job) {
 	return Number.isInteger(job.seed) ? job.seed : undefined;
 }
 
-export function buildConfig(job, { systemPrompt, fetch, onConfigResolved, onReasoningLoopLimitReached }) {
+export function buildConfig(job, { systemPrompt, fetch, onConfigResolved, onReasoningLoopLimitReached, templateCompaction }) {
 	const arm = job.arm;
 	const config = {
 		sessionId: job.session_id,
@@ -55,7 +86,7 @@ export function buildConfig(job, { systemPrompt, fetch, onConfigResolved, onReas
 		baseUrl: job.endpoint.base_url,
 		cwd: job.workspace,
 		workspaceRoot: job.workspace,
-		systemPrompt,
+		systemPrompt: languagePrompt(systemPrompt, arm.agent.language),
 		mode: arm.agent.mode,
 		contextWindow: arm.model.context_window,
 		storedProviderSettings: "ignore",
@@ -100,8 +131,9 @@ export function buildConfig(job, { systemPrompt, fetch, onConfigResolved, onReas
 					thinkingSummaryEnabled: arm.compaction.thinking_summary,
 					cappedThinkingEnabled: arm.compaction.capped_thinking,
 					forceFullFromCompaction: arm.compaction.force_full_from,
+					...compactionPrompts(arm, templateCompaction),
 				}
-			: { enabled: false },
+			: { enabled: false, ...compactionPrompts(arm, templateCompaction) },
 		fetch,
 		onConfigResolved,
 		// What the run does at the reasoning-loop limit is the arm's stop_on
@@ -112,6 +144,7 @@ export function buildConfig(job, { systemPrompt, fetch, onConfigResolved, onReas
 	if (job.endpoint.api_key) config.apiKey = job.endpoint.api_key;
 	if (arm.agent.max_iterations > 0) config.maxIterations = arm.agent.max_iterations;
 	if (arm.model.output_tokens > 0) config.maxTokensPerTurn = arm.model.output_tokens;
+	if (arm.agent.tool_result_format) config.toolResultFormat = arm.agent.tool_result_format;
 
 	// Thinking and sampler: owned by the model tag (send nothing) or by the arm.
 	if (arm.thinking.owner === "arm") {
@@ -146,18 +179,48 @@ export function buildConfig(job, { systemPrompt, fetch, onConfigResolved, onReas
 	}
 	if (seed !== undefined) sampling.seed = seed;
 	if (budgetMessage !== undefined) sampling.thinkBudgetMessage = budgetMessage;
+	if (arm.thinking.owner === "arm" && arm.thinking.level) sampling.reasoningLevel = arm.thinking.level;
+	// The plugin's provider settings that are not the sampler (D164).
+	const provider = { ...history, ...providerExtras(arm) };
 	// The SDK drops a provider configuration whose provider is not the
 	// session's own.
 	if (arm.sampler.owner === "arm" || Object.keys(sampling).length > 0) {
-		config.providerConfig = { providerId: arm.model.provider, modelId: arm.model.model, sampling, ...history };
-	} else if (Object.keys(history).length > 0) {
-		config.providerConfig = { providerId: arm.model.provider, modelId: arm.model.model, ...history };
+		config.providerConfig = { providerId: arm.model.provider, modelId: arm.model.model, sampling, ...provider };
+	} else if (Object.keys(provider).length > 0) {
+		config.providerConfig = { providerId: arm.model.provider, modelId: arm.model.model, ...provider };
 	}
 
 	const toolPolicies = {};
 	for (const name of arm.agent.disabled_tools ?? []) toolPolicies[name] = { enabled: false };
 
 	return { config, localRuntime: { configExtensions: [...(arm.agent.config_extensions ?? [])] }, toolPolicies };
+}
+
+/**
+ * providerExtras are the provider configuration's fields the plugin sets
+ * that are neither the sampler nor the reasoning history (D164): the
+ * request timeout (Ollama and xOllama), the read size limit, the
+ * generation notices (opencoti and xOllama).
+ */
+export function providerExtras(arm) {
+	const out = {};
+	if (arm.model.request_timeout_s > 0) out.timeoutMs = arm.model.request_timeout_s * 1000;
+	if (arm.agent.read_limit !== undefined) {
+		out.tools = arm.agent.read_limit > 0 ? { readLimitEnabled: true, readLimitChars: arm.agent.read_limit } : { readLimitEnabled: false };
+	}
+	const n = arm.agent.notices;
+	if (n) {
+		out.notices = Object.fromEntries(
+			Object.entries({
+				enabled: n.enabled,
+				thinkSteps: n.think_steps,
+				answerSteps: n.answer_steps,
+				thinkTemplates: n.think_templates,
+				answerTemplates: n.answer_templates,
+			}).filter(([, v]) => v !== undefined),
+		);
+	}
+	return out;
 }
 
 function same(a, b) {
@@ -225,8 +288,14 @@ export function compareResolved(job, config, resolved, { wroteGlobalSettings = f
 		differ("thinking.budget_message", message, sampling.thinkBudgetMessage);
 		delete sampling.thinkBudgetMessage;
 	}
+	const level = arm.thinking.owner === "arm" ? arm.thinking.level || undefined : undefined;
+	if (level !== undefined || sampling.reasoningLevel !== undefined) {
+		differ("thinking.level", level, sampling.reasoningLevel);
+		delete sampling.reasoningLevel;
+	}
 	const want = { ...(config.providerConfig?.sampling ?? {}) };
 	delete want.thinkBudgetMessage;
+	delete want.reasoningLevel;
 	if (arm.sampler.owner === "arm") {
 		differ("sampler", want, sampling);
 	} else if (want.seed !== undefined) {
@@ -246,6 +315,19 @@ export function compareResolved(job, config, resolved, { wroteGlobalSettings = f
 
 	const session = resolved.session ?? {};
 	for (const key of READ_BACK) differ(`session ${key}`, config[key], session[key]);
+	// Stated only: left out, the SDK's own value is not the arm's to compare.
+	if (config.toolResultFormat !== undefined) differ("agent.tool_result_format", config.toolResultFormat, session.toolResultFormat);
+	// The provider configuration's own fields, where the SDK reports them.
+	const prov = resolved.provider;
+	if (prov && typeof prov === "object") {
+		const extras = providerExtras(arm);
+		if (extras.timeoutMs !== undefined) differ("model.request_timeout_s", extras.timeoutMs, prov.timeoutMs);
+		if (extras.tools !== undefined) {
+			const tools = prov.tools ?? {};
+			differ("agent.read_limit", extras.tools, { readLimitEnabled: tools.readLimitEnabled, readLimitChars: tools.readLimitChars });
+		}
+		if (extras.notices !== undefined) differ("agent.notices", extras.notices, prov.notices);
+	}
 	return out;
 }
 

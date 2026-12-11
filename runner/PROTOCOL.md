@@ -167,8 +167,16 @@ which a session started with `storedProviderSettings: "ignore"` never
 reads, so both places are needed. The read-back compares it on its own
 line (`thinking.budget_message`), so an SDK that dropped it ends the run
 `invalid`; a message the session has that the arm does not state is
-reported too. A protocol 14 runner would ignore the field, so the number
-went up.
+reported too. The plugin's other session settings (D164) come in the same
+protocol: `thinking.level` (sampling `reasoningLevel`), `sampler.num_keep`
+and `num_gpu`, `model.request_timeout_s` (`providerConfig.timeoutMs`),
+`agent.read_limit` (`providerConfig.tools`), `[agent.notices]`
+(`providerConfig.notices`), `agent.tool_result_format`
+(`toolResultFormat`), `agent.language` (the extension's "Preferred
+Language" lines appended to the system prompt, counted in
+`system_prompt_sha256`) and the compaction prompts, a rendered template's
+`compaction` sections first. Each stated one is read back. A protocol 14
+runner would ignore the fields, so the number went up.
 
 ## In
 

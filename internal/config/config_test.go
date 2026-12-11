@@ -756,3 +756,68 @@ func TestThinkingBudgetMessage(t *testing.T) {
 		}
 	}
 }
+
+// The plugin's settings an arm states since D164: refused where the SDK or
+// the provider does not take them, absent from the identity when left out.
+func TestPluginSettings(t *testing.T) {
+	xo := strings.Replace(good, `provider = "ollama"`, `provider = "xollama"`, 1)
+	llama := strings.Replace(good, `provider = "ollama"`, `provider = "opencoti"`, 1)
+	full := xo + `[agent]
+tool_result_format = "json"
+read_limit = 12000
+language = "de"
+[agent.notices]
+enabled = true
+think_steps = [50, 90]
+think_templates = ["{{pct}}%"]
+[compaction]
+summary_prompt = "replay"
+capped_thinking_prompt = "capped"
+`
+	full = strings.Replace(full, "context_window = 96000\n", "context_window = 96000\nrequest_timeout_s = 900\n", 1)
+	full = strings.Replace(full, "[thinking]\n", "[thinking]\nlevel = \"high\"\n", 1)
+	full = strings.Replace(full, "repeat_last_n = 96\n", "repeat_last_n = 96\nnum_keep = 256\nnum_gpu = 99\n", 1)
+	dir := arms(t, map[string]string{
+		"plain":       good,
+		"full":        full,
+		"timeout":     strings.Replace(llama, "context_window = 96000\n", "context_window = 96000\nrequest_timeout_s = 900\n", 1),
+		"numgpu":      strings.Replace(llama, "repeat_last_n = 96\n", "repeat_last_n = 96\nnum_gpu = 99\n", 1),
+		"format":      good + "[agent]\ntool_result_format = \"xml\"\n",
+		"readlimit":   good + "[agent]\nread_limit = -1\n",
+		"language":    good + "[agent]\nlanguage = \"nl\"\n",
+		"notices":     good + "[agent.notices]\nenabled = true\n",
+		"steps":       xo + "[agent.notices]\nthink_steps = [0, 100]\n",
+		"levelontag":  strings.Replace(good, "owner = \"arm\"\nenabled = true\neffort = \"xhigh\"\n", "owner = \"tag\"\nlevel = \"high\"\n", 1),
+		"numkeepopen": strings.Replace(llama, "repeat_last_n = 96\n", "repeat_last_n = 96\nnum_keep = 64\n", 1),
+	})
+	plain, err := LoadArm(dir, "plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"request_timeout_s", "level", "num_keep", "tool_result_format", "read_limit", "language", "notices", "summary_prompt"} {
+		if strings.Contains(string(plain.Resolved()), k) {
+			t.Errorf("%s is in an arm that does not state it: %s", k, plain.Resolved())
+		}
+	}
+	a, err := LoadArm(dir, "full")
+	if err != nil {
+		t.Fatalf("the plugin's settings are refused: %v", err)
+	}
+	for _, k := range []string{`"request_timeout_s":900`, `"level":"high"`, `"num_keep":256`, `"num_gpu":99`, `"tool_result_format":"json"`,
+		`"read_limit":12000`, `"language":"de"`, `"think_steps":[50,90]`, `"summary_prompt":"replay"`, `"capped_thinking_prompt":"capped"`} {
+		if !strings.Contains(string(a.Resolved()), k) {
+			t.Errorf("%s is not part of the arm: %s", k, a.Resolved())
+		}
+	}
+	if _, err := LoadArm(dir, "numkeepopen"); err != nil {
+		t.Errorf("n_keep on llama-server: %v", err)
+	}
+	for name, want := range map[string]string{
+		"timeout": "ollama and xollama only", "numgpu": "an Ollama option", "format": "not text or json", "readlimit": "must not be negative",
+		"language": "not one of the plugin's", "notices": "opencoti and xOllama setting", "steps": "a step is from 1 to 99", "levelontag": "must not state thinking values",
+	} {
+		if _, err := LoadArm(dir, name); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

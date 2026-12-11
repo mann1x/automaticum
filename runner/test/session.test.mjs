@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { buildConfig, compareResolved, derivedFromArm, unsupported } from "../session.mjs";
+import { buildConfig, compactionPrompts, compareResolved, derivedFromArm, languagePrompt, unsupported } from "../session.mjs";
 
 const stub = () => JSON.parse(readFileSync(new URL("./arm-stub.json", import.meta.url), "utf8"));
 const jobOf = (arm) => ({
@@ -241,4 +241,60 @@ test("the thinking budget message goes to the request's sampling and to the capp
 	const extra = compareResolved(jobOf(plain), none, reportOf(none, { sampling: { thinkBudgetMessage: "x" } }));
 	assert.equal(extra.length, 1);
 	assert.match(extra[0], /^thinking\.budget_message/);
+});
+
+test("the plugin's other provider settings: level, timeout, read limit, notices, n_keep, tool result format (D164)", () => {
+	const arm = stub();
+	arm.model.provider = "xollama";
+	arm.thinking = { ...arm.thinking, owner: "arm", enabled: true, effort: "high", level: "high" };
+	arm.model.request_timeout_s = 900;
+	arm.agent.read_limit = 0;
+	arm.agent.tool_result_format = "json";
+	arm.agent.notices = { enabled: true, think_steps: [50, 90], think_templates: ["{{pct}}% of the budget used"] };
+	arm.sampler = { owner: "arm", temperature: 0.8, num_keep: 256, num_gpu: 99 };
+	const job = jobOf(arm);
+	const { config } = build(arm);
+	assert.deepEqual(config.providerConfig.sampling, { temperature: 0.8, numKeep: 256, numGpu: 99, reasoningLevel: "high" });
+	assert.equal(config.providerConfig.timeoutMs, 900000);
+	assert.deepEqual(config.providerConfig.tools, { readLimitEnabled: false });
+	assert.deepEqual(config.providerConfig.notices, { enabled: true, thinkSteps: [50, 90], thinkTemplates: ["{{pct}}% of the budget used"] });
+	assert.equal(config.toolResultFormat, "json");
+	const honest = reportOf(config, { provider: { ...config.providerConfig } });
+	honest.session.toolResultFormat = "json";
+	assert.deepEqual(compareResolved(job, config, honest), []);
+	// Each one the SDK drops is named.
+	const dropped = reportOf(config, { provider: { tools: {}, notices: undefined }, sampling: { temperature: 0.8, numKeep: 256, numGpu: 99 } });
+	dropped.session.toolResultFormat = "text";
+	const found = compareResolved(job, config, dropped).map((f) => f.split(":")[0]).sort();
+	assert.deepEqual(found, ["agent.notices", "agent.read_limit", "agent.tool_result_format", "model.request_timeout_s", "thinking.level"]);
+	// A read limit is sent as the plugin's two fields.
+	arm.agent.read_limit = 12000;
+	assert.deepEqual(build(arm).config.providerConfig.tools, { readLimitEnabled: true, readLimitChars: 12000 });
+	// Left out: none of it is sent, and the SDK's own values are not compared.
+	const plain = build(stub()).config;
+	assert.equal(plain.providerConfig, undefined);
+	assert.equal("toolResultFormat" in plain, false);
+	const r = reportOf(plain, { provider: { timeoutMs: 300000, tools: { readLimitChars: 24000 } } });
+	r.session.toolResultFormat = "text";
+	assert.deepEqual(compareResolved(jobOf(stub()), plain, r), []);
+});
+
+test("compaction prompts: a template's section first, then the arm's, then the built-in; the preferred language as the extension adds it (D164)", () => {
+	const arm = stub();
+	arm.compaction = { ...arm.compaction, summary_prompt: "arm replay", full_summary_prompt: "arm full", capped_thinking_prompt: "arm capped" };
+	assert.deepEqual(compactionPrompts(arm, { full: "template full", retrospective: "  " }), {
+		summaryPrompt: "arm replay",
+		fullSummaryPrompt: "template full",
+		cappedThinkingPrompt: "arm capped",
+	});
+	const { config } = buildConfig(jobOf(arm), { systemPrompt: "SP", fetch: () => {}, onConfigResolved: () => {}, templateCompaction: { "council-critic": "template critic" } });
+	assert.equal(config.compaction.summaryPrompt, "arm replay");
+	assert.equal(config.compaction.councilCriticPrompt, "template critic");
+	assert.equal(config.compaction.strategy, "agentic");
+	assert.deepEqual(compactionPrompts(stub()), {});
+	assert.equal(languagePrompt("SP", "de"), "SP\n\n# Preferred Language\n\nSpeak in de.");
+	assert.equal(languagePrompt("SP", "en"), "SP");
+	assert.equal(languagePrompt("SP", undefined), "SP");
+	arm.agent.language = "it";
+	assert.equal(build(arm).config.systemPrompt, "SP\n\n# Preferred Language\n\nSpeak in it.");
 });

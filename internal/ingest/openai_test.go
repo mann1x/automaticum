@@ -196,3 +196,27 @@ func TestOpenAIThinkingBudgetMessage(t *testing.T) {
 		t.Error("an empty note gives a finding")
 	}
 }
+
+// The model's thinking level goes to an OpenAI-compatible server as
+// reasoning_effort, its effort as reasoning_budget_tokens; n_keep is
+// Ollama's num_keep (D164).
+func TestOpenAIThinkingLevel(t *testing.T) {
+	req := `{"model":"g","messages":[],"tools":[{"type":"function"}],"max_tokens":96000,"reasoning_budget_tokens":48000,"reasoning_effort":"high","n_keep":256}`
+	b, _ := json.Marshal(map[string]any{"seq": 1, "url": "http://h:8080/v1/chat/completions", "status": 200, "request_body": req,
+		"response_body": `{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`})
+	reqs, err := ReadWire(strings.NewReader(string(b) + "\n"))
+	if err != nil || len(reqs) != 1 {
+		t.Fatalf("%v %+v", err, reqs)
+	}
+	if reqs[0].Options["num_keep"] != float64(256) {
+		t.Fatalf("n_keep: %+v", reqs[0].Options)
+	}
+	both := arm(t, `{"model":{"model":"g"},"sampler":{"owner":"arm","name":"s","num_keep":256},"thinking":{"owner":"arm","enabled":true,"effort":"high","level":"high"}}`)
+	if devs := CompareWire(both, "", reqs); len(devs) != 0 {
+		t.Errorf("level and effort sent: %+v", devs)
+	}
+	other := arm(t, `{"model":{"model":"g"},"sampler":{"owner":"arm","name":"s","num_keep":256},"thinking":{"owner":"arm","enabled":true,"effort":"high","level":"low"}}`)
+	if devs := CompareWire(other, "", reqs); len(devs) != 1 || devs[0].Field != "think" || devs[0].Arm != "thinking.level" {
+		t.Errorf("another level: %+v", devs)
+	}
+}
