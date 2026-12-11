@@ -16,7 +16,7 @@ import (
 // WireArm is the detector that compares what was sent with the arm.
 const (
 	WireArm        = "wire_arm"
-	WireArmVersion = "3"
+	WireArmVersion = "4"
 )
 
 // The kinds of difference between the arm and the wire.
@@ -237,6 +237,20 @@ func CompareWire(arm *config.Arm, tag string, reqs []Request) []Deviation {
 			raw, _ := json.Marshal(*b)
 			add(served(Deviation{Kind: StatedNotSent, Field: "options.think_budget", Arm: "thinking.budget_tokens", Stated: raw}),
 				func(q *Request) bool { v, ok := get(q); return !ok || !same(*b, v) })
+		}
+		// The thinking budget message (D164): the arm's when stated, else
+		// none should be sent.
+		if msg := arm.Thinking.BudgetMessage; msg != "" {
+			expect("thinking.budget_message", "options.think_budget_message", msg, option("think_budget_message"))
+		} else {
+			for _, sent := range distinct(agent, option("think_budget_message")) {
+				sent := sent
+				add(Deviation{Kind: SentNotStated, Field: "options.think_budget_message", Sent: json.RawMessage(sent)}, func(q *Request) bool {
+					w, ok := q.Options["think_budget_message"]
+					b, _ := json.Marshal(w)
+					return ok && string(b) == sent
+				})
+			}
 		}
 	default:
 		// The tag owns thinking: "think": true says only "on", so anything

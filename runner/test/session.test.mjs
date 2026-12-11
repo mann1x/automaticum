@@ -212,3 +212,33 @@ test("the run's own seed from the batch's seed list is sent whoever owns the sam
 	// No seed in the job: nothing is sent, as before.
 	assert.equal(build(arm).config.providerConfig, undefined);
 });
+
+test("the thinking budget message goes to the request's sampling and to the capped-thinking check, and is read back (protocol 15, D164)", () => {
+	const arm = stub();
+	arm.thinking = { ...arm.thinking, owner: "arm", enabled: true, effort: "high", budget_message: "Thinking budget reached, answer now." };
+	const job = jobOf(arm);
+	const { config } = build(arm);
+	// The sampler stays the tag's: only the message rides in the sampling.
+	assert.deepEqual(config.providerConfig.sampling, { thinkBudgetMessage: "Thinking budget reached, answer now." });
+	assert.equal(config.compaction.cappedThinkingBudgetMessage, "Thinking budget reached, answer now.");
+	assert.equal(config.compaction.strategy, "agentic");
+	assert.deepEqual(compareResolved(job, config, reportOf(config)), []);
+	// An SDK that drops it is caught on its own line.
+	const report = reportOf(config, { sampling: {} });
+	const found = compareResolved(job, config, report);
+	assert.equal(found.length, 1);
+	assert.match(found[0], /^thinking\.budget_message/);
+	// With the arm's own sampler, beside its values.
+	arm.sampler = { owner: "arm", temperature: 0.8 };
+	const own = build(arm).config;
+	assert.deepEqual(own.providerConfig.sampling, { temperature: 0.8, thinkBudgetMessage: "Thinking budget reached, answer now." });
+	assert.deepEqual(compareResolved(jobOf(arm), own, reportOf(own)), []);
+	// Left out: nothing is sent, and a message the session has anyway is reported.
+	const plain = stub();
+	const none = build(plain).config;
+	assert.equal(none.providerConfig, undefined);
+	assert.equal("cappedThinkingBudgetMessage" in none.compaction, false);
+	const extra = compareResolved(jobOf(plain), none, reportOf(none, { sampling: { thinkBudgetMessage: "x" } }));
+	assert.equal(extra.length, 1);
+	assert.match(extra[0], /^thinking\.budget_message/);
+});

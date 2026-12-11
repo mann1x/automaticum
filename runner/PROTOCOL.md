@@ -1,4 +1,4 @@
-# The runner: protocol 14
+# The runner: protocol 15
 
 The runner is a Node program that runs **one** agent session for one run,
 inside the lane's container, and exits. The harness (`internal/run`) writes
@@ -156,6 +156,20 @@ read-back compares it as part of the sampler either way, so an SDK that
 dropped it ends the run `invalid`. `prepared` gains `seed` (the number, or
 null). A protocol 13 runner would ignore the field, so the number went up.
 
+**Protocol 15 (2026-12-11):** the thinking budget message (D164). An arm
+that owns thinking may state `thinking.budget_message`: the runner puts it
+in the provider configuration's sampling as `thinkBudgetMessage` (sent to
+llama-server and opencoti as `reasoning_budget_message`, to Ollama as
+`think_budget_message`), whoever owns the sampler, and in compaction's
+`cappedThinkingBudgetMessage`, which the SDK's capped-thinking and struggle
+checks read. The plugin keeps the message in its stored provider settings,
+which a session started with `storedProviderSettings: "ignore"` never
+reads, so both places are needed. The read-back compares it on its own
+line (`thinking.budget_message`), so an SDK that dropped it ends the run
+`invalid`; a message the session has that the arm does not state is
+reported too. A protocol 14 runner would ignore the field, so the number
+went up.
+
 ## In
 
 `node runner.mjs /job/job.json`, with three mounts: `/job` (read-only),
@@ -291,7 +305,7 @@ configuration; 4.100.266 does). From 4.100.266 the notice also says the
 limit that applied (`maxConsecutiveTrips`): one other than the arm's is a
 breach too.
 
-## What protocol 14 does not do
+## What protocol 15 does not do
 
 Escalation, sub-agents and teams, MCP approvals (no arm starts an MCP
 server), the rest of the emulation of editor behaviour (mentions,

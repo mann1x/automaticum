@@ -144,3 +144,55 @@ func TestWireCalls(t *testing.T) {
 		t.Errorf("ollama calls %+v", c)
 	}
 }
+
+// The thinking budget message goes to llama-server and opencoti as
+// reasoning_budget_message (the SDK's llamacpp sampling map), Ollama's
+// think_budget_message (D164): the arm's message sent, another one a
+// difference, and the harness speaking where the arm states none.
+func TestOpenAIThinkingBudgetMessage(t *testing.T) {
+	req := `{"model":"g","messages":[],"tools":[{"type":"function"}],"max_tokens":96000,"reasoning_budget_tokens":48000,"reasoning_budget_message":"Answer now."}`
+	b, _ := json.Marshal(map[string]any{"seq": 1, "url": "http://h:8080/v1/chat/completions", "status": 200, "request_body": req,
+		"response_body": `{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`})
+	reqs, err := ReadWire(strings.NewReader(string(b) + "\n"))
+	if err != nil || len(reqs) != 1 {
+		t.Fatalf("%v %+v", err, reqs)
+	}
+	if reqs[0].Options["think_budget_message"] != "Answer now." {
+		t.Fatalf("message: %+v", reqs[0].Options)
+	}
+	if _, has := reqs[0].Body["reasoning_budget_message"]; has {
+		t.Error("reasoning_budget_message stayed in the body as well as in the options")
+	}
+	stated := arm(t, `{"model":{"model":"g"},"sampler":{"owner":"tag"},"thinking":{"owner":"arm","enabled":true,"effort":"high","budget_message":"Answer now."}}`)
+	if devs := CompareWire(stated, "", reqs); len(devs) != 0 {
+		t.Errorf("the arm's message sent: %+v", devs)
+	}
+	other := arm(t, `{"model":{"model":"g"},"sampler":{"owner":"tag"},"thinking":{"owner":"arm","enabled":true,"effort":"high","budget_message":"Stop."}}`)
+	if devs := CompareWire(other, "", reqs); len(devs) != 1 || devs[0].Kind != Differs || devs[0].Field != "options.think_budget_message" {
+		t.Errorf("another message: %+v", devs)
+	}
+	none := arm(t, `{"model":{"model":"g"},"sampler":{"owner":"tag"},"thinking":{"owner":"arm","enabled":true,"effort":"high"}}`)
+	if devs := CompareWire(none, "", reqs); len(devs) != 1 || devs[0].Kind != SentNotStated || devs[0].Field != "options.think_budget_message" {
+		t.Errorf("a message the arm does not state: %+v", devs)
+	}
+	tag := arm(t, `{"model":{"model":"g"},"sampler":{"owner":"tag"},"thinking":{"owner":"tag"}}`)
+	devs := CompareWire(tag, "", reqs)
+	fields := map[string]bool{}
+	for _, d := range devs {
+		fields[d.Field] = d.Kind == SentNotStated
+	}
+	if !fields["options.think_budget_message"] {
+		t.Errorf("a message where the tag owns thinking: %+v", devs)
+	}
+	// What the session was built with, from the runner's config_resolved note.
+	r := resolvedThinking(json.RawMessage(`{"contextWindow":131072,"maxOutputTokens":96000,"thinking":{"enabled":true,"effort":"high","budgetTokens":48000},
+		"sampling":{"temperature":0.8,"thinkBudgetMessage":"Answer now."},
+		"reasoningHistory":{"setting":"auto","scope":"last","channel":"native","inline":true,"decidedBy":"measured","detail":"template re-injects reasoning"}}`))
+	if r == nil || r.Effort != "high" || *r.BudgetTokens != 48000 || *r.MaxOutputTokens != 96000 || r.BudgetMessage != "Answer now." ||
+		r.History == nil || r.History.Scope != "last" || r.History.DecidedBy != "measured" || !*r.History.Inline {
+		t.Errorf("resolved: %+v %+v", r, r.History)
+	}
+	if resolvedThinking(json.RawMessage(`{}`)) != nil || resolvedThinking(nil) != nil {
+		t.Error("an empty note gives a finding")
+	}
+}

@@ -587,6 +587,10 @@ func runShow(ctx context.Context, args []string) error {
 		if f.Detector == ingest.PromptTemplateUsed {
 			line("prompt template", templateText(f.Evidence))
 		}
+		if f.Detector == ingest.ThinkingResolved {
+			line("thinking budget", thinkingResolvedText(f.Evidence))
+			line("prior reasoning", historyText(f.Evidence))
+		}
 	}
 	if !r.StartedAt.IsZero() {
 		line("started", human.Time(r.StartedAt))
@@ -945,6 +949,12 @@ func findingLine(f daemon.FindingView) string {
 		return fmt.Sprintf("%s  the model ended the run only partly on the GPU: %s (%s of %s)", head, human.Percent(e.Share), human.Bytes(e.SizeVRAM), human.Bytes(e.Size))
 	case ingest.PromptTemplateUsed:
 		return fmt.Sprintf("%s  %s", head, templateText(f.Evidence))
+	case ingest.ThinkingResolved:
+		text := thinkingResolvedText(f.Evidence)
+		if h := historyText(f.Evidence); h != "" {
+			text += "; reasoning history " + h
+		}
+		return fmt.Sprintf("%s  %s", head, text)
 	case ingest.PromptTemplateIncomplete:
 		var e struct {
 			Template       string                     `json:"template"`

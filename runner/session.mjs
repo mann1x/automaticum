@@ -119,6 +119,15 @@ export function buildConfig(job, { systemPrompt, fetch, onConfigResolved, onReas
 		if (arm.thinking.effort) config.reasoningEffort = arm.thinking.effort;
 		if (arm.thinking.budget_tokens !== undefined) config.thinkingBudgetTokens = arm.thinking.budget_tokens;
 	}
+	// The thinking budget message (D164). The plugin keeps it in the stored
+	// provider settings' sampling, which a session started with
+	// storedProviderSettings "ignore" never reads; so the runner hands it
+	// where each reader looks: the provider configuration's sampling (the
+	// request: reasoning_budget_message on llama-server and opencoti,
+	// think_budget_message on Ollama) and compaction's
+	// cappedThinkingBudgetMessage (the capped-thinking and struggle checks).
+	const budgetMessage = arm.thinking.owner === "arm" ? arm.thinking.budget_message || undefined : undefined;
+	if (budgetMessage !== undefined) config.compaction = { ...config.compaction, cappedThinkingBudgetMessage: budgetMessage };
 	// How much earlier reasoning goes back in the history (D103). The SDK
 	// reads it from the provider configuration; the arm leaves it out when
 	// it is "auto" with inlining, which is what the SDK does unasked.
@@ -129,17 +138,18 @@ export function buildConfig(job, { systemPrompt, fetch, onConfigResolved, onReas
 	// each run one, sent with every request whoever owns the sampler; the
 	// harness refuses an arm that states a seed of its own.
 	const seed = runSeed(job);
+	const sampling = {};
 	if (arm.sampler.owner === "arm") {
-		const sampling = {};
 		for (const [from, to] of Object.entries(SAMPLER_FIELDS)) {
 			if (arm.sampler[from] !== undefined) sampling[to] = arm.sampler[from];
 		}
-		if (seed !== undefined) sampling.seed = seed;
-		// The SDK drops a provider configuration whose provider is not the
-		// session's own.
+	}
+	if (seed !== undefined) sampling.seed = seed;
+	if (budgetMessage !== undefined) sampling.thinkBudgetMessage = budgetMessage;
+	// The SDK drops a provider configuration whose provider is not the
+	// session's own.
+	if (arm.sampler.owner === "arm" || Object.keys(sampling).length > 0) {
 		config.providerConfig = { providerId: arm.model.provider, modelId: arm.model.model, sampling, ...history };
-	} else if (seed !== undefined) {
-		config.providerConfig = { providerId: arm.model.provider, modelId: arm.model.model, sampling: { seed }, ...history };
 	} else if (Object.keys(history).length > 0) {
 		config.providerConfig = { providerId: arm.model.provider, modelId: arm.model.model, ...history };
 	}
@@ -208,12 +218,20 @@ export function compareResolved(job, config, resolved, { wroteGlobalSettings = f
 		}
 	}
 	const sampling = Object.fromEntries(Object.entries(resolved.sampling ?? {}).filter(([, v]) => v !== undefined));
-	const seed = runSeed(job);
+	// The thinking budget message rides in the sampling (D164): it is the
+	// arm's thinking, read back on its own line.
+	const message = arm.thinking.owner === "arm" ? arm.thinking.budget_message || undefined : undefined;
+	if (message !== undefined || sampling.thinkBudgetMessage !== undefined) {
+		differ("thinking.budget_message", message, sampling.thinkBudgetMessage);
+		delete sampling.thinkBudgetMessage;
+	}
+	const want = { ...(config.providerConfig?.sampling ?? {}) };
+	delete want.thinkBudgetMessage;
 	if (arm.sampler.owner === "arm") {
-		differ("sampler", config.providerConfig.sampling, sampling);
-	} else if (seed !== undefined) {
+		differ("sampler", want, sampling);
+	} else if (want.seed !== undefined) {
 		// The model tag owns the sampler; the run's seed alone is sent.
-		differ("sampler", { seed }, sampling);
+		differ("sampler", want, sampling);
 	} else if (Object.keys(sampling).length > 0) {
 		out.push(`the sampler is owned by the model tag, but the session has ${show(sampling)}`);
 	}

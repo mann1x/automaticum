@@ -1,0 +1,6 @@
+# SDK release 4.100.316, from the registry (latest published, 2026-12-01). Added by backup_models for the v6 QAD
+# on-policy corpus (owner 2026-12-01: "switch to the latest sdk, there are many fixes"). The owner's plugin is
+# 4.100.317, whose changes after 4.100.316 are extension-side only (hub, messaging, terminal profile).
+version = "4.100.316"
+source = "registry"
+bundle_sha256 = "1ef608e9d1f6ee768dc9deaebe9a7b64ae90ce2943615b61d3f18968e4f924c0"

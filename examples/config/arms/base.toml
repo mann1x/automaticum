@@ -62,6 +62,10 @@ teams = false
 # defaults (D103).
 reasoning_history = "auto"
 reasoning_inline = true
+# With owner = "arm": budget_message = "..." is the text the server puts in
+# the reasoning when the thinking budget runs out, as the plugin's
+# "Thinking budget message" (D164). Left out, none is sent: the server's own,
+# or the one the model tag declares, applies.
 
 [guards]
 edit_verification = "nudge" # extension

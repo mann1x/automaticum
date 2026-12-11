@@ -123,6 +123,7 @@
 - `check_cmds_test.go` — TestConfigCheck (~731 tok)
 - `check_cmds.go` — pin (71 fields) (~1834 tok)
 - `client_cmds.go` — client (103 fields); methods: Error (~11208 tok)
+- `thinking_text.go` — run show's `thinking budget` and `prior reasoning` lines from the thinking_resolved finding (D164): thinkingResolvedText, historyText (~650 tok)
 - `cohort_cmds.go` (~1633 tok)
 - `compare_cmds.go` — Declares list (~4140 tok)
 - `config_cmds_test.go` — TestParseInterspersed, TestCellTasks, TestNoticeMatch (~593 tok)
@@ -670,6 +671,17 @@
 ## examples/config/arms/
 
 - `base.toml` — The settings every arm here shares. It is not runnable by itself: it names (~897 tok)
+- `stub-sdk-4.100.316.toml` — the stub arm on SDK 4.100.316, for the harness's own tests of that build (~90 tok)
+
+## runner/sdk/4.100.316/
+
+- `sdk.toml` — SDK 4.100.316 from the registry, bundle 1ef608e9d1f6 (the definition backup_models installed on blackswan-2, committed as is) (~150 tok)
+- `package.json` — the SDK bundle of the build (~60 tok)
+- `package-lock.json` — the pinned dependency tree (347 packages) (~43000 tok)
+
+## internal/ingest/ (D164)
+
+- `thinking.go` — ThinkingResolved finding: what the SDK built for thinking (effort, budget tokens, output limit, budget message, reasoning-history resolution) from the config_resolved note; resolvedThinking, thinkingResolved (~900 tok)
 
 ## runner/
 

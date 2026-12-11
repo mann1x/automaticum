@@ -75,6 +75,14 @@ type Thinking struct {
 	Enabled      *bool  `toml:"enabled" json:"enabled,omitempty"`
 	Effort       string `toml:"effort" json:"effort,omitempty"`
 	BudgetTokens *int   `toml:"budget_tokens" json:"budget_tokens,omitempty"`
+	// BudgetMessage is the text the server puts in the model's reasoning
+	// when its thinking budget runs out, as the plugin's "Thinking budget
+	// message": the SDK's sampling thinkBudgetMessage, sent to llama-server
+	// and opencoti as reasoning_budget_message and to Ollama as
+	// think_budget_message, and the text the SDK's capped-thinking and
+	// struggle checks look for in a block (D164). Empty sends nothing: the
+	// server's own, or the one the model tag declares, applies.
+	BudgetMessage string `toml:"budget_message" json:"budget_message,omitempty"`
 	// ReasoningHistory is how much of the model's earlier reasoning the SDK
 	// sends back in the history: "auto" (the SDK measures what the
 	// server's template does with it), "all", "last" or "none".
@@ -509,6 +517,7 @@ func (a *Arm) dropInherited(chain []string) {
 		}
 		drop(sw, "thinking.effort", func() { th.Effort = "" })
 		drop(sw, "thinking.budget_tokens", func() { th.BudgetTokens = nil })
+		drop(sw, "thinking.budget_message", func() { th.BudgetMessage = "" })
 		if th.Owner == "tag" {
 			drop(sw, "thinking.enabled", func() { th.Enabled = nil })
 		}
@@ -646,7 +655,7 @@ func (a *Arm) Validate() []string {
 
 	switch a.Thinking.Owner {
 	case "tag":
-		if a.Thinking.Enabled != nil || a.Thinking.Effort != "" || a.Thinking.BudgetTokens != nil {
+		if a.Thinking.Enabled != nil || a.Thinking.Effort != "" || a.Thinking.BudgetTokens != nil || a.Thinking.BudgetMessage != "" {
 			bad("thinking.owner is \"tag\": the arm must not state thinking values, since none is sent")
 		}
 	case "arm":
@@ -654,8 +663,11 @@ func (a *Arm) Validate() []string {
 		if a.Thinking.Effort != "" && !efforts[a.Thinking.Effort] {
 			bad("thinking.effort %q is not one of minimal, low, medium, high, xhigh, max", a.Thinking.Effort)
 		}
-		if a.Thinking.Enabled != nil && !*a.Thinking.Enabled && (a.Thinking.Effort != "" || a.Thinking.BudgetTokens != nil) {
-			bad("thinking is off: effort and budget_tokens must not be stated")
+		if a.Thinking.Enabled != nil && !*a.Thinking.Enabled && (a.Thinking.Effort != "" || a.Thinking.BudgetTokens != nil || a.Thinking.BudgetMessage != "") {
+			bad("thinking is off: effort, budget_tokens and budget_message must not be stated")
+		}
+		if m := a.Thinking.BudgetMessage; m != "" && strings.TrimSpace(m) == "" {
+			bad("thinking.budget_message is only blanks: leave it out to send none")
 		}
 	default:
 		bad("thinking.owner must be \"tag\" or \"arm\"")

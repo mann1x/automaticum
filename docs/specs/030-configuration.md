@@ -1,6 +1,6 @@
 # 030 — Configuration
 
-**Status:** draft 0.34, 2026-12-04.
+**Status:** draft 0.35, 2026-12-11.
 
 ## 1. Rules
 
@@ -393,6 +393,21 @@ arm states `auto` and `true`, the plugin's defaults. The SDK does the same
 when told nothing, so that pair is left out of the resolved arm and arms
 resolved before the fields existed keep their identity; any other choice is
 part of it. Both are the client's settings, whoever owns thinking.
+
+**Decided by the owner (2026-12-11):** an arm that owns thinking may state
+`thinking.budget_message` (D164), the plugin's "Thinking budget message":
+the text the server puts in the model's reasoning when its thinking budget
+runs out. The runner sends it as the SDK's sampling `thinkBudgetMessage`
+(llama-server and opencoti receive `reasoning_budget_message`, Ollama
+`think_budget_message`) whoever owns the sampler, and hands it to the SDK's
+capped-thinking and struggle checks (040 §4). Left out, none is sent and
+the server's own, or the one the model tag declares, applies; so an arm
+without it keeps its identity, and one with it is another arm. It is refused
+where thinking is the tag's or off, and when it is only blanks. The effort
+is turned into a budget in tokens by the SDK, as in the plugin (a share of
+the output limit: max 4/5, high 1/2, medium 1/4, low 1/8, minimal 1/16 on
+llama-server and opencoti; Ollama is asked); `run show` prints the number
+(070 §2).
 
 ### 5.2 Extending and resolving
 

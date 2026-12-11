@@ -721,3 +721,38 @@ func TestValidCpuset(t *testing.T) {
 		}
 	}
 }
+
+// The thinking budget message (D164) is the arm's thinking: stated only
+// when the arm owns thinking and it is on, never blank, part of the arm's
+// identity when stated and absent from it when not.
+func TestThinkingBudgetMessage(t *testing.T) {
+	own := good
+	tagged := strings.Replace(good, "owner = \"arm\"\nenabled = true\neffort = \"xhigh\"\n", "owner = \"tag\"\n", 1)
+	off := strings.Replace(good, "enabled = true\neffort = \"xhigh\"\n", "enabled = false\n", 1)
+	dir := arms(t, map[string]string{
+		"own":   own,
+		"msg":   strings.Replace(own, "[thinking]\n", "[thinking]\nbudget_message = \"Answer now.\"\n", 1),
+		"blank": strings.Replace(own, "[thinking]\n", "[thinking]\nbudget_message = \"  \"\n", 1),
+		"tag":   strings.Replace(tagged, "[thinking]\n", "[thinking]\nbudget_message = \"Answer now.\"\n", 1),
+		"off":   strings.Replace(off, "[thinking]\n", "[thinking]\nbudget_message = \"x\"\n", 1),
+	})
+	a, err := LoadArm(dir, "own")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(a.Resolved()), "budget_message") {
+		t.Errorf("no message, yet it is in the resolved arm: %s", a.Resolved())
+	}
+	b, err := LoadArm(dir, "msg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b.Resolved()), `"budget_message":"Answer now."`) || a.ID == b.ID {
+		t.Errorf("the message is not part of the arm: %s", b.Resolved())
+	}
+	for name, want := range map[string]string{"blank": "only blanks", "tag": "must not state thinking values", "off": "thinking is off"} {
+		if _, err := LoadArm(dir, name); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

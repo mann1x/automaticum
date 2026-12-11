@@ -340,6 +340,13 @@ func openAIRequest(q *Request, l *wireLine) {
 		q.Options["think_budget_tokens"] = v
 		delete(body, "reasoning_budget_tokens")
 	}
+	// The thinking budget message, Ollama's think_budget_message (D164).
+	if raw, ok := body["reasoning_budget_message"]; ok {
+		var v any
+		json.Unmarshal(raw, &v)
+		q.Options["think_budget_message"] = v
+		delete(body, "reasoning_budget_message")
+	}
 	if q.Agent {
 		q.historyReasoning(body["messages"])
 	}

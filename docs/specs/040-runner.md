@@ -1,6 +1,6 @@
 # 040 — The runner
 
-**Status:** draft 1.24, 2026-11-21. Facts about the SDK in this file were read
+**Status:** draft 1.25, 2026-12-11. Facts about the SDK in this file were read
 from the Cerebriline source at release 4.100.247 and were not verified by
 running it. The parity table in §6 was checked row by row by the Cerebriline
 session on 2026-10-13 against its main branch (release 4.100.249 plus requests
@@ -146,6 +146,19 @@ detector work (070 §4).
 A value the SDK derives from what the arm states (a thinking budget from an
 effort, an output cap from the context window) is not a deviation. The runner
 records it beside the resolved configuration.
+
+The thinking budget message (protocol 15, D164). The plugin keeps it in the
+stored provider settings' sampling, which a session started with
+`storedProviderSettings: "ignore"` never reads (the SDK's `Knt` returns no
+stored profile, so neither the output budget nor the budget message reads
+it). The runner therefore puts an arm's `thinking.budget_message` in the
+provider configuration's sampling as `thinkBudgetMessage`, which reaches
+the request through the vendor's sampling map, and in compaction's
+`cappedThinkingBudgetMessage`, which the capped-thinking condensation and
+the workers' struggle watch use to tell a block cut by the budget. The
+read-back compares it on its own line; the wire comparison checks it in
+every request (070 §4.1). Releases 4.100.283, 4.100.288 and 4.100.316 all
+carry both fields.
 
 The SDK's environment-driven request capture is not used: it truncates bodies
 at 64 KB unless raised, and it is configured by environment.

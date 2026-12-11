@@ -84,6 +84,12 @@ type Events struct {
 	// Derived holds the values the SDK worked out from the arm, as the
 	// runner noted them.
 	Derived map[string]float64
+	// Resolved is what the SDK said it built for thinking, as the runner's
+	// config_resolved note carried it: the effort, the budget in tokens and
+	// the output limit it is a share of, the budget message, and what the
+	// reasoning-history setting resolved to (D164). Nil before a runner
+	// noted it.
+	Resolved *ResolvedThinking
 	// Questions is how many questions the scripted user answered.
 	Questions int
 	// UserActions is how many times a rule of the scripted user acted;
@@ -258,6 +264,8 @@ type eventLine struct {
 	Note    string             `json:"note"`
 	Event   json.RawMessage    `json:"event"`
 	Derived map[string]float64 `json:"derived"`
+	// A config_resolved note's resolved configuration, as the SDK gave it.
+	Resolved json.RawMessage `json:"resolved"`
 	// A runner's guard_trip or guard_stop note (protocol 4).
 	Guard string `json:"guard"`
 	Phase string `json:"phase"`
@@ -480,6 +488,7 @@ func (ev *Events) line(line []byte, sc *scan) {
 		switch l.Note {
 		case "config_resolved":
 			ev.Derived = l.Derived
+			ev.Resolved = resolvedThinking(l.Resolved)
 		case "ask_question":
 			// Protocol 1.
 			ev.Questions++

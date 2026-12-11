@@ -1,6 +1,6 @@
 # 070 — Diagnostics: metrics, detectors, statistics
 
-**Status:** draft 0.43, 2026-11-21.
+**Status:** draft 0.44, 2026-12-11.
 
 ## 1. The rule: no custom script
 
@@ -68,6 +68,16 @@ method is recorded.
   browser tools failed at; their calls are in `tool_calls.by_tool`.
 - **Volume:** requests, turns, tool calls by tool, tool failures by tool and by
   error class.
+- **Thinking, as built** (D164). From analysis version 25 (2026-12-11):
+  on every run whose runner noted its resolved configuration, the finding
+  `thinking_resolved` (info, version 1) holds what the SDK built: whether
+  thinking was on, the effort, the budget in tokens it worked out and the
+  output limit that is a share of, the context window, the budget message
+  the session carried, and what the reasoning-history setting resolved to
+  (`setting`, `scope`, `channel`, `inline`, `decided_by`, `detail`: under
+  `auto`, measured against the server's template). `run show` prints it as
+  its `thinking budget` and `prior reasoning` lines. The note was written
+  by every runner since protocol 6, so `reanalyse` gives it to older runs.
 - **Prompt template** (040 §6.1.4). From analysis version 24 (2026-11-20,
   D157): on every run of a runner of protocol 12 on, the finding
   `prompt_template` (info, version 1) is the runner's account of the
@@ -959,6 +969,14 @@ OpenAI-compatible, the arm's context window is not expected on the wire.
 That protocol has no such field; the server holds the context, and a mode
 C cell checks it against `/props` (065 §3.1). Version 1 reported it as
 `stated_not_sent` on every such request.
+
+Version 4 (2026-12-11, analysis version 25, D164): the thinking budget
+message. An OpenAI-compatible request's `reasoning_budget_message` is read
+as `options.think_budget_message`, Ollama's own name. Where the arm owns
+thinking, a stated `thinking.budget_message` not sent is `stated_not_sent`,
+another one `differs`, and one sent that the arm does not state
+`sent_not_stated`; where the tag owns thinking, any is `sent_not_stated`,
+as before.
 
 Two more findings are written at ingest from what the endpoint itself said:
 `model_reloaded`, when the server reports a load of a second or more on any
