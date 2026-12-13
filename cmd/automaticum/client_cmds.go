@@ -531,6 +531,11 @@ func runShow(ctx context.Context, args []string) error {
 			fmt.Printf("%-16s %s\n", k, v)
 		}
 	}
+	// What the arm stated in place of the plugin's own resolution comes
+	// before anything else (D165).
+	for _, o := range r.Overrides {
+		fmt.Println(o)
+	}
 	line("run", r.ID)
 	line("state", r.State)
 	if r.Held || r.Pausing {

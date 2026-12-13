@@ -81,6 +81,10 @@ type CompareGroup struct {
 	// a fact means it changed between the runs of this group: a cloud model
 	// moved to another quantization, a tag was rebuilt, a server upgraded.
 	Served map[string][]string `json:"served"`
+	// Overrides are the values the group's arms stated in place of the
+	// plugin's own resolution (config.Arm.Overrides, D165), each once:
+	// compare and report batch print them first.
+	Overrides []string `json:"overrides,omitempty"`
 	// TokensPerSolved is the group's completion tokens over its PASS runs.
 	TokensPerSolved float64 `json:"tokens_per_solved,omitempty"`
 	// Cap is the generation-cap audit of the group (070 §5).
@@ -644,6 +648,11 @@ func (d *Daemon) compareView(ctx context.Context, batches []string, leave map[st
 				g.ArmID += "," + run.ArmID
 			}
 			g := &v.Groups[i]
+			for _, o := range config.ResolvedOverrides(run.Arm) {
+				if !slices.Contains(g.Overrides, o) {
+					g.Overrides = append(g.Overrides, o)
+				}
+			}
 			if versions[task] == nil {
 				versions[task] = map[int]bool{}
 			}

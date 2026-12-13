@@ -710,3 +710,8 @@
 ## docs/audit/
 
 - `2026-12-11-plugin-settings.md` — every setting of the plugin's Settings view at 4.100.316 against the arm field, what a run records and the commit that added it (D164); open rows are O41 (~3500 tok)
+
+## internal/config/
+
+- `override.go` — D165: Arm.Overrides (OVERRIDE lines for a stated model.output_tokens > 0 or thinking.budget_tokens) and ResolvedOverrides from a run's recorded arm JSON (~400 tok)
+- `override_test.go` — TestOverrides: plain arm none, cap and budget one line each, same lines back from Resolved() (~350 tok)

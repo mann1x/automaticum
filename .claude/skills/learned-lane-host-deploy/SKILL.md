@@ -190,3 +190,39 @@ Use this when a commit pins or adopts an SDK release and changes no Go code outs
    - Run `timeout 300 automaticum wait run <id>`, then `automaticum run show <id>`. Expect verdict PASS and `SDK release <ver>`.
    - Kill the stub only after `wait run` has returned.
 5. Release the claim (`claude-hooks-res release --claim <id>`) and append one `.wolf/memory.md` row with neutral host names. Mail DONE with the repo sha, the bundle hash, the base.toml change and its backup, that the daemon was not restarted, and the smoke run's id and verdict. Moving a client's own arm to the new release is the client's call.
+
+## Addendum (2026-12-13): protocol-bump deploy with an idle gate and a stub smoke
+
+Use this when the runner protocol changes (every lane image must be rebuilt; runs queued under the old protocol and started after the rebuild would be SKIPPED).
+
+1. **Before the window**
+   - `make build SPIKE_ROOT=<dir>` under a `<build host>:shared` claim (`--no-perf`, `--ttl 30m`).
+   - `scp` both binaries to `<B>/bin/*.new`; compare `sha256sum` on both sides.
+   - On the lane host: `git fetch` in `<B>/repo`, `git cat-file -t <commit>`, `git status --short` (look for a client's untracked `runner/sdk/<ver>/`), and `AUTOMATICUM_CONFIG=<B>/config <B>/bin/automaticum.new config check --repo <B>/repo`.
+   - Mail the client: what the deploy needs (all lanes idle, 0 queued), roughly how long, and offer (a) an idle-gated watcher or (b) a time they pick. Nudge them with SendMessage.
+
+2. **Idle gate** (background Bash):
+   ```
+   until timeout 7200 ssh -n -o ServerAliveInterval=30 <host> 'B=<B>; AUTOMATICUM_CONFIG=$B/config $B/bin/automaticum wait idle --timeout 1h'; do rc=$?; [ $rc -eq 5 ] && break; sleep 30; done
+   ```
+   When it fires, confirm with `run show` that the in-flight run really finished (and how), claim `<host>/build:exclusive --ttl 1h --no-perf`, and mail START.
+
+3. **Swap** (one ssh with `set -e`): re-check that the lanes are idle and that `run ls --state queued|running` is empty (otherwise `exit 3`), `cp -p` the unit to `.pre-<commit>`, `systemctl stop`, move `bin/X` to `X.prev` and `X.new` to `X`, `daemon-reload`, `start`, then `is-active` and `NRestarts`. Move any untracked `runner/sdk/<ver>/` OUT of `runner/sdk/` (to `<B>/work/`); a renamed copy left inside shows up in `sdk ls` as a separate release, `not installed`. Then run `git checkout -q <commit>`.
+
+4. **Images** (background): `cd <B>/repo && automaticum image build > <B>/work/image-build-<commit>.log 2>&1`, then `image ls`, then `docker run --rm --entrypoint sh automaticum-lane:base -c 'grep -n "PROTOCOL = " /opt/automaticum/runner/runner.mjs'`.
+
+5. **Reload check**: `systemctl reload automaticumd` and look for `configuration reloaded: nothing changed` in the journal. Run `sdk ls` to confirm that each pinned release is `usable` with the same bundle sha.
+
+6. **Stub smoke**:
+   - If `<config>/arms/stub-sdk-<ver>.toml` is missing, copy it from `<B>/repo/examples/config/arms/` and run `arm validate` on it.
+   - Start the stub with `nohup automaticum stub serve -listen <docker bridge>:<port from endpoints/stub.toml> -script stub/fix-answer.json &` from `<B>/work`.
+   - Run `ID=$(automaticum run start --arm stub-sdk-<ver> --task demo/answer | tail -1 | tr -d ' ')`. A single run has no `-NNN` suffix.
+   - Run `wait run $ID`. Kill the stub only after that: killed earlier, the run is SKIPPED with `gate model_tag: endpoint stub does not answer /api/version`.
+   - Check `run show $ID` for `verdict PASS` and for any new lines.
+
+7. **Close**:
+   - Release the claim.
+   - Write the `.wolf/memory.md` row with the neutral host name.
+   - Delete any fallback cron.
+   - Mail DONE with: version, protocol, NRestarts, which files you added to the client's config, any SKIPPED smoke run of your own, the rollback files (`.prev`, `.pre-<commit>`), and the fact that old images are not kept (a rollback needs `image build` at the old commit).
+   - Nudge the client.

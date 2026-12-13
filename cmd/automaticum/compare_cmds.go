@@ -66,6 +66,19 @@ func compareAs(ctx context.Context, args []string, name, split string) error {
 	if c.json {
 		return printJSON(v)
 	}
+	letter := func(i int) string { return string(rune('A' + i)) }
+	// What an arm stated in place of the plugin's own resolution comes
+	// before anything else (D165).
+	over := false
+	for i, g := range v.Groups {
+		for _, o := range g.Overrides {
+			fmt.Printf("%s (arm %s): %s\n", letter(i), g.Arm, o)
+			over = true
+		}
+	}
+	if over {
+		fmt.Println()
+	}
 	if v.EngineNote != "" {
 		fmt.Printf("note: %s\n\n", v.EngineNote)
 	}
@@ -83,7 +96,6 @@ func compareAs(ctx context.Context, args []string, name, split string) error {
 		}
 		fmt.Println()
 	}
-	letter := func(i int) string { return string(rune('A' + i)) }
 	for i, g := range v.Groups {
 		fmt.Printf("%s  arm %s (%s), task %s\n   model %s, SDK %s\n", letter(i), g.Arm, shortIDs(g.ArmID), g.Task, g.Model, g.SDK)
 		if g.Build != "" {

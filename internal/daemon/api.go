@@ -207,6 +207,10 @@ type RunView struct {
 	Endpoint      string    `json:"endpoint,omitempty"`
 	Thinking      string    `json:"thinking,omitempty"`
 	SDKRelease    string    `json:"sdk_release,omitempty"`
+	// Overrides are the values the run's arm stated in place of the
+	// plugin's own resolution (config.Arm.Overrides, D165): run show
+	// prints them first.
+	Overrides []string `json:"overrides,omitempty"`
 	// Seed is the run's own sampler seed from its batch's seed list (D159).
 	Seed *int `json:"seed,omitempty"`
 	// Cpuset is the host CPUs the run's lane pinned its containers to
@@ -332,6 +336,7 @@ func view(r *store.Run, full bool) RunView {
 	}
 	v.Seed = runSeed(r.Provenance)
 	v.Cpuset = runCpuset(r.Provenance)
+	v.Overrides = config.ResolvedOverrides(r.Arm)
 	return v
 }
 
@@ -856,6 +861,13 @@ func (d *Daemon) start(ctx context.Context, req StartRequest) (StartResponse, in
 			return resp, http.StatusUnprocessableEntity, err
 		}
 		resp.Warnings = warnings
+	}
+	// An arm that states its own output cap or thinking budget is
+	// queued, but said so every time (D165), preflight or not.
+	for _, a := range arms {
+		for _, o := range a.Overrides() {
+			resp.Warnings = append(resp.Warnings, "arm "+a.Name+": "+o)
+		}
 	}
 	// The arm of each run, in the order they are queued.
 	var order []string

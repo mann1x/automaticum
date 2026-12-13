@@ -1,6 +1,6 @@
 # 090 — Interfaces
 
-**Status:** draft 0.38, 2026-12-04.
+**Status:** draft 0.39, 2026-12-13.
 
 One API, four ways in. Everything the dashboard can do, the CLI and the API can
 do; everything the CLI can do, the MCP server can do.
@@ -288,6 +288,13 @@ must equal it; a seed named twice, outside 0 to 2147483647, or an arm that
 states `sampler.seed` is refused. The answer lists each run's seed
 (`seeds`), the daemon keeps them by run in its control file, a retry keeps
 its run's, `run show` prints it and `compare` pairs by it (070 §6).
+
+**Decided by the owner (2026-12-13, D165):** an arm that states its own
+output cap or thinking budget (030 §5.1) is said first: `run show` prints
+each `OVERRIDE: ...` line before the run's id, `compare` and `report batch`
+print them per arm (`A (arm <name>): OVERRIDE: ...`) before anything else,
+and `run start` prints them as warnings (the answer's `warnings`). JSON
+carries them as `overrides` on the run and on each compare group.
 
 **Decided by the owner (2026-11-21, D158):** `export conversations
 --anti-loop` exports a run of any task, a held-out task's included, only up

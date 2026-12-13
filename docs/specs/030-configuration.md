@@ -1,6 +1,6 @@
 # 030 — Configuration
 
-**Status:** draft 0.35, 2026-12-11.
+**Status:** draft 0.36, 2026-12-13.
 
 ## 1. Rules
 
@@ -436,6 +436,20 @@ editor's own (the terminal, the Library, Memory, the media endpoints) and
 those that need several agents or a person to approve (PolyKV, parallel
 sessions, the change protocol's proposed check) are **Open** (O41): the
 table says which.
+
+**Decided by the owner (2026-12-13):** the output cap and the thinking budget
+are the plugin's by default, and an arm that states its own is allowed but
+never silent (D165). `model.output_tokens = 0` leaves the cap to the SDK's
+own rule from the context window, and an effort with no
+`thinking.budget_tokens` leaves the budget to the SDK's rule from the effort
+and that cap, as in the plugin. An arm that states `model.output_tokens`
+above 0 or `thinking.budget_tokens` gets one line per value,
+`OVERRIDE: output cap 32,000 tokens, stated by the arm (plugin default: ...)`:
+first in `automaticum run show` and at the head of `automaticum compare` and
+`automaticum report batch` (per arm), and as a warning when
+`automaticum run start` queues it. Nothing is refused. The lines are worked
+out from the arm each run recorded, so a run from before this decision shows
+them too.
 
 ### 5.2 Extending and resolving
 

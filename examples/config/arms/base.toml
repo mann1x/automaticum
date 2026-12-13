@@ -64,6 +64,9 @@ spawn = false
 teams = false
 
 [thinking]
+# An arm that states model.output_tokens above 0 or thinking.budget_tokens
+# overrides the plugin's own resolution: allowed, but run show, compare,
+# report batch and run start say "OVERRIDE: ..." (D165).
 # How much of the model's earlier reasoning goes back in the history, as the
 # plugin's "Prior reasoning": auto (the SDK measures what the server's
 # template does with it), all, last or none; and whether auto may fold the
