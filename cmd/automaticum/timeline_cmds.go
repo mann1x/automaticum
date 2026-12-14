@@ -37,6 +37,7 @@ func runTimeline(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	notePartial(rest[0], resp)
 	ev := &ingest.Events{KeepTimeline: true}
 	err = ev.Read(resp.Body)
 	resp.Body.Close()
@@ -48,6 +49,7 @@ func runTimeline(ctx context.Context, args []string) error {
 		if err != nil {
 			return fmt.Errorf("run %s: the wire capture: %w", rest[0], err)
 		}
+		notePartial(rest[0], resp)
 		reqs, err := ingest.ReadWire(resp.Body)
 		resp.Body.Close()
 		if err != nil {

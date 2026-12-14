@@ -1553,6 +1553,9 @@ func (d *Daemon) handleStream(w http.ResponseWriter, r *http.Request) {
 func (d *Daemon) handleBlob(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, kind, name := r.PathValue("id"), r.PathValue("kind"), r.URL.Query().Get("name")
+	if d.serveLiveBlob(w, id, kind, name) {
+		return
+	}
 	refs, err := d.State.BlobRefs(ctx, id)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "%v", err)

@@ -808,6 +808,7 @@ func logs(ctx context.Context, args []string) error {
 		return err
 	}
 	defer resp.Body.Close()
+	notePartial(rest[0], resp)
 	if re == nil && *turn == 0 && !*rendered {
 		_, err = io.Copy(os.Stdout, resp.Body)
 		return err
@@ -1364,5 +1365,13 @@ func addLimits(fs *flag.FlagSet) func() *run.Override {
 			return nil
 		}
 		return &o
+	}
+}
+
+// notePartial says on stderr that a blob came from a run in flight: what
+// it has so far, not the whole run's.
+func notePartial(run string, resp *http.Response) {
+	if p := resp.Header.Get(daemon.PartialHeader); p != "" {
+		fmt.Fprintf(os.Stderr, "run %s is %s\n", run, p)
 	}
 }

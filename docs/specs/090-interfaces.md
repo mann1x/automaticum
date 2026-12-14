@@ -1,6 +1,6 @@
 # 090 — Interfaces
 
-**Status:** draft 0.39, 2026-12-13.
+**Status:** draft 0.40, 2026-12-14.
 
 One API, four ways in. Everything the dashboard can do, the CLI and the API can
 do; everything the CLI can do, the MCP server can do.
@@ -35,7 +35,7 @@ automaticum cell run|show|ls
 automaticum cohort ls|show [<name>]        # cells declared to differ in one variable; confounded when another fact differs (D120)
 automaticum report run|batch|cell|ab|regression|census [...]
 automaticum find "<query>" [--semantic] [--where ...]
-automaticum logs <run> [--server|--runtime|--events|--wire] [--grep ...] [--turn N]
+automaticum logs <run> [--server|--runtime|--events|--wire] [--grep ...] [--turn N]   # a run in flight: its events and model requests so far
 automaticum notices (<run> ... | --batch B ...) [--key K]   # the SDK's notices with their sentences (D116)
 automaticum replay <run> --turn N [--endpoint E]
 automaticum detect <file> [--runaway N] [--sdk R] [--first-match]   # the detector library on one text; --self-test runs its controls
@@ -56,6 +56,16 @@ unless asked); `run start|ls|show|tail|stop|abort|invalidate|identify` (`run ide
 (`--events`, `--wire`, `--runner`, `--oracle`, `--kind`); `legacy import`;
 `store check`. `task build` is new in this list: it builds a task's artefacts
 and checks their pinned hashes.
+
+**Built on 2026-12-14:** a run in flight serves its wire capture and its
+event stream before they reach the store, which is when it ends:
+`GET /v1/runs/{id}/blobs/wire` streams the complete lines the runner has
+written so far (a request is a line once its answer is read whole, or it
+fails), and
+`blobs/events` the lines the daemon still holds, both with the header
+`X-Automaticum-Partial`. So `logs --wire`, `logs --events` and `run timeline
+-requests` read a live run, and say on stderr that what they print is
+partial. Any other kind, and a named blob, is still read from the store.
 
 **Built on 2026-11-04 (D140, D141):** `task pin [--write] <suite/task |
 dir>` builds each artefact of a task whatever it pins, an empty `sha256`
