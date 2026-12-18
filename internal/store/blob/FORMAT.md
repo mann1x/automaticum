@@ -1,4 +1,4 @@
-# Blob file format, version 1
+# Blob file format, versions 1 and 2
 
 This is the on-disk format of one blob in `internal/store/blob`. The code in
 `format.go` implements it; this file is the reference.
@@ -7,6 +7,7 @@ This is the on-disk format of one blob in `internal/store/blob`. The code in
 
 ```
 <root>/blobs/<h[0:2]>/<h[2:4]>/<h>.zst      a blob
+<root>/chunks/<c[0:2]>/<c[2:4]>/<c>.zst     a chunk of deduplicated blobs (version 2)
 <root>/tmp/<prefix>-<16 hex>.tmp            a file being written
 ```
 
@@ -97,9 +98,64 @@ bytes from a frame that failed step 5.
 - The file name is the sha256 of the whole content; a full verification
   decompresses every frame and compares.
 
+## Deduplicated blobs (version 2, D166)
+
+A blob whose content is longer than one chunk is stored deduplicated: its
+content is cut into content-defined chunks (FastCDC with normalized
+chunking; about 1 MiB on average, 256 KiB at least, 8 MiB at most), every
+chunk is stored once per tier, and the blob file lists them. The blob keeps
+its hash `h`, the sha256 of the whole uncompressed content, so nothing that
+refers to it changes when it is converted.
+
+A **chunk** `c` is named by the lowercase hex sha256 of its uncompressed
+bytes and stored as `<root>/chunks/<c[0:2]>/<c[2:4]>/<c>.zst`: one standard
+zstd frame with its content size and content checksum. `zstd -d` on a chunk
+file yields the chunk.
+
+The **blob file** is one zstd skippable frame and nothing else:
+
+| offset | size | field |
+|---|---|---|
+| 0 | 4 | `0x184D2A5B`, little endian |
+| 4 | 4 | payload size: `36 * n + 32` |
+| 8 + 36·i | 32 | chunk `i`: the sha256 of its uncompressed bytes |
+| 40 + 36·i | 4 | chunk `i`: its uncompressed length, 1 or more |
+| then | 4 | `version` = 2 |
+| | 4 | the longest chunk's length |
+| | 8 | `total_len`: uncompressed length of the blob, the sum of the chunk lengths |
+| | 4 | `n`: number of chunks, 1 or more |
+| | 4 | CRC-32C of the entries and the 20 footer bytes before it |
+| | 8 | `AMBLOBIX` |
+
+The footer has the layout and position of version 1, so a reader finds the
+version the same way. Chunk `i` covers the uncompressed bytes from the sum of
+the lengths before it. Reading a chunk checks its length and its sha256; a
+chunk missing or wrong makes the blob corrupt (never wrong bytes).
+
+- **Tiers.** A blob's chunks are on the tier of its file: an archived blob
+  reads only the archive's chunk store, which holds its own copy of every
+  chunk an archived blob lists. Each tier is a self-contained store,
+  deduplicated within itself.
+- **Writing.** Every chunk is written to a temporary, fsynced and renamed
+  before the blob file that lists it is, so a blob file never names a chunk
+  that is not there. Content of one chunk, which could share nothing a whole
+  blob does not, stays a version 1 file.
+- **Converting.** A version 1 blob is rewritten as version 2 under the same
+  name only after the new file reads back to its hash; it keeps its
+  modification time (the archive's age).
+- **Sweeping.** Chunks are removed only by a sweep, after an archive pass and
+  when the daemon starts: a live chunk no live blob lists, last written or
+  reused before the sweep began, is removed. A write reusing a chunk gives it
+  a new modification time under the chunk's lock, so a sweep never takes a
+  chunk from under a write.
+- The chunking parameters are not part of the format: a reader needs only the
+  list. Changing them changes only how well new blobs share.
+
 ## Compatibility
 
-- `zstd -d` and `zstd -t` accept the file.
+- `zstd -d` and `zstd -t` accept the file. For a version 2 file they yield
+  nothing (the file is one skippable frame); `automaticum store cat <h>`
+  reads any blob.
 - The index is not the "zstd seekable format" of the zstd contrib directory
   and uses a different skippable magic nibble (`B`, not `E`), so tools for
   that format do not mistake one for the other.

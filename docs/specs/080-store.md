@@ -1,6 +1,6 @@
 # 080 — The store
 
-**Status:** draft 1.4, 2026-11-09. The spike has run (§7.4, and
+**Status:** draft 1.5, 2026-12-18. The spike has run (§7.4, and
 `spike/001-store/REPORT.md`) and the owner has confirmed the shape, with a
 review of the Lance binding at milestone 6.
 
@@ -62,6 +62,20 @@ DuckDB. They are not database columns.
   capture; on those this stores about 1.5 % of the raw bytes, against 19 % for
   compressing each body whole. The sizes are confirmed on the first real
   captures of milestone 2 before the format is frozen.
+  **Decided by the owner (2026-12-18, D166):** every blob longer than one
+  chunk is deduplicated by content-defined chunks of about 1 MiB, each chunk
+  stored once per tier; the blob keeps its sha256 and is a list of its
+  chunks (`internal/store/blob/FORMAT.md`, version 2). This replaces the
+  storage part of D47: on 640 blobs of a lane host (wire captures, event
+  streams and workspace snapshots, which repeat the task's test runner in
+  every run) it stored 14.7 % of the compressed bytes stored before, against
+  16.6 % for 64 KiB and 18.2 % for 8 KiB chunks. A request as a list of named
+  parts, for comparing requests, is computed from the wire when needed. The
+  blobs stored before are converted by the daemon in the background, one at
+  a time, each read back to its hash before it replaces the old file. The
+  archive tier is a store of its own, deduplicated within itself. A
+  deduplicated blob file is only its index, so `zstd -d` gives nothing on it;
+  `automaticum store cat <hash>` reads any blob.
 - Size is handled here, never by dropping fields at source (020 §2).
 - A blob is written to a temporary name and renamed, so a kill during a write
   leaves no half file under a valid name.

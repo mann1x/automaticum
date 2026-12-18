@@ -1,6 +1,6 @@
 # 090 — Interfaces
 
-**Status:** draft 0.40, 2026-12-14.
+**Status:** draft 0.41, 2026-12-18.
 
 One API, four ways in. Everything the dashboard can do, the CLI and the API can
 do; everything the CLI can do, the MCP server can do.
@@ -44,6 +44,7 @@ automaticum embed start|status|stop [--where ...]   # by hand only (080 §5.2)
 automaticum reanalyse [--run R | --batch B] [--imported] [--detector D] [--where ...]
 automaticum rescore <batch> [--out D] [--no-wait]   # the cell scored again with its tasks' current oracles (D121, 065 §4)
 automaticum export run|cell|cohort|campaign ...
+automaticum store cat <hash>                # any blob's content, deduplicated or not, through the daemon (D166)
 automaticum wait run|batch|cell|campaign|lane|idle [<id>] [--until "<condition>"] [--next|--each [--seen N]] [--any] [--timeout D]
 automaticum agent                           # agent mode on a remote host
 ```
@@ -66,6 +67,12 @@ fails), and
 `X-Automaticum-Partial`. So `logs --wire`, `logs --events` and `run timeline
 -requests` read a live run, and say on stderr that what they print is
 partial. Any other kind, and a named blob, is still read from the store.
+
+**Built on 2026-12-18 (D166):** `automaticum store cat <hash>` writes any
+blob's content to stdout through `GET /v1/blobs/{hash}`. A deduplicated
+blob's file holds only the list of its chunks, so this, not `zstd -d`, reads
+it outside the daemon; the CLI never opens the store itself, which would
+remove the daemon's writes in progress.
 
 **Built on 2026-11-04 (D140, D141):** `task pin [--write] <suite/task |
 dir>` builds each artefact of a task whatever it pins, an empty `sha256`

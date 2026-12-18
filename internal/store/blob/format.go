@@ -34,22 +34,58 @@ var footerMagic = [8]byte{'A', 'M', 'B', 'L', 'O', 'B', 'I', 'X'}
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 
-// index is the decoded seek table of one blob file.
+// index is the decoded seek table of one blob file: its frames (format
+// version 1), or the chunks it lists (version 2, deduplicated; refs set).
 type index struct {
-	chunkSize int64
+	chunkSize int64    // version 1: bytes per frame; version 2: the longest chunk
 	total     int64    // uncompressed length
-	offsets   []int64  // len frames+1: start of every frame, then the index start
-	crcs      []uint32 // crc32c of every uncompressed chunk
+	offsets   []int64  // version 1, len frames+1: start of every frame, then the index start
+	crcs      []uint32 // version 1: crc32c of every uncompressed chunk
+	refs      []chunkRef
+	starts    []int64 // version 2, len chunks+1: uncompressed start of every chunk, then total
 }
 
-func (ix *index) frames() int { return len(ix.crcs) }
+func (ix *index) frames() int {
+	if ix.refs != nil {
+		return len(ix.refs)
+	}
+	return len(ix.crcs)
+}
 
 // chunkLen is the uncompressed length of chunk i.
 func (ix *index) chunkLen(i int) int64 {
+	if ix.refs != nil {
+		return ix.starts[i+1] - ix.starts[i]
+	}
 	if i < ix.frames()-1 {
 		return ix.chunkSize
 	}
 	return ix.total - int64(i)*ix.chunkSize
+}
+
+// chunkStart is the uncompressed offset where chunk i starts.
+func (ix *index) chunkStart(i int) int64 {
+	if ix.refs != nil {
+		return ix.starts[i]
+	}
+	return int64(i) * ix.chunkSize
+}
+
+// chunkAt is the chunk holding uncompressed offset off, which is below total.
+func (ix *index) chunkAt(off int64) int {
+	if ix.refs == nil {
+		return int(off / ix.chunkSize)
+	}
+	i, j := 0, len(ix.refs)
+	for i < j { // the last start at or below off
+		m := (i + j) / 2
+		if ix.starts[m+1] <= off {
+			i = m + 1
+		} else {
+			j = m
+		}
+	}
+	return i
 }
 
 // frameCount is the number of frames of a blob: one per started chunk, and
@@ -104,7 +140,9 @@ func readIndex(r io.ReaderAt, size int64) (*index, error) {
 	if [8]byte(foot[24:32]) != footerMagic {
 		return nil, corruptf("no index footer at end of file (truncated or not a blob)")
 	}
-	if v := binary.LittleEndian.Uint32(foot[0:4]); v != formatVersion {
+	if v := binary.LittleEndian.Uint32(foot[0:4]); v == refsVersion {
+		return readRefIndex(r, size, tail)
+	} else if v != formatVersion {
 		return nil, corruptf("unsupported format version %d", v)
 	}
 	chunkSize := int64(binary.LittleEndian.Uint32(foot[4:8]))

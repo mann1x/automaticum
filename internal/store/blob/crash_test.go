@@ -156,7 +156,7 @@ func verifyAllFiles(t *testing.T, root string, run int) {
 		if e.stray {
 			return fmt.Errorf("stray file under blobs/: %s", e.path)
 		}
-		info, err := s.verifyPath(ctx, e.path, e.hash, TierLive)
+		info, err := s.verifyPath(ctx, s.live, e.path, e.hash, TierLive)
 		if err != nil {
 			return fmt.Errorf("partial or damaged file under a valid name: %w", err)
 		}

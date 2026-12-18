@@ -160,6 +160,7 @@ func TestRoundTrip(t *testing.T) {
 
 func TestDefaultChunkSize(t *testing.T) {
 	s := open(t, Options{})
+	s.flat = true // the self-contained format's frames
 	data := textBytes(1, DefaultChunkSize+DefaultChunkSize/2)
 	h := put(t, s, data)
 	got, info := readAll(t, s, h)

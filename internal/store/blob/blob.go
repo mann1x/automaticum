@@ -91,7 +91,8 @@ type Info struct {
 	Hash           Hash
 	Size           int64 // uncompressed bytes
 	CompressedSize int64 // size of the file on disk, index included
-	ChunkSize      int   // uncompressed bytes per frame
+	ChunkSize      int   // uncompressed bytes per frame; of a deduplicated blob, its longest chunk
+	Chunks         int   // a deduplicated blob's chunks, in the tier's chunk store; 0 for a self-contained file
 	Tier           Tier  // the tier that served this read
 	ModTime        time.Time
 }
@@ -120,6 +121,14 @@ type Store struct {
 	inflight map[string]struct{} // temporaries this process is writing
 
 	bufs sync.Pool // *[]byte scratch buffers
+
+	// gc orders writes of deduplicated blobs against a chunk sweep: every
+	// such write holds it shared, and a sweep takes it alone for a moment,
+	// so the sweep starts after every earlier write has its index on disk.
+	gc sync.RWMutex
+	// flat stores every blob as one self-contained file, as before D166;
+	// for tests.
+	flat bool
 
 	// hook, when set by a test, is called at named points of an archive
 	// move; a returned error aborts the move right there.
@@ -159,7 +168,7 @@ func Open(o Options) (*Store, error) {
 			return nil, errors.New("blob: open: archive root is the live root")
 		}
 	}
-	for _, d := range []string{blobsDir, tmpDir} {
+	for _, d := range []string{blobsDir, tmpDir, chunksDir} {
 		if err := os.MkdirAll(filepath.Join(live, d), 0o755); err != nil {
 			return nil, fmt.Errorf("blob: open: %w", err)
 		}

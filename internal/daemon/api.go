@@ -410,6 +410,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/runs/{id}", d.handleRun)
 	mux.HandleFunc("GET /v1/runs/{id}/stream", d.handleStream)
 	mux.HandleFunc("GET /v1/runs/{id}/blobs/{kind}", d.handleBlob)
+	mux.HandleFunc("GET /v1/blobs/{hash}", d.handleBlobByHash)
 	mux.HandleFunc("GET /v1/runs/{id}/export", d.handleExport)
 	mux.HandleFunc("POST /v1/runs/{id}/stop", d.handleStop)
 	mux.HandleFunc("POST /v1/runs/{id}/abort", d.handleAbort)

@@ -9,6 +9,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // blobFile is an open blob file with its index.
@@ -17,11 +19,25 @@ type blobFile struct {
 	ix   *index
 	info Info
 	path string
+	root string // the tier's root, whose chunk store a deduplicated blob reads
 }
 
-// openBlobFile opens one file as blob h. A missing file is reported with
-// fs.ErrNotExist, a bad index with ErrCorrupt.
-func openBlobFile(path string, h Hash, tier Tier) (*blobFile, error) {
+// chunk returns chunk i of the blob, checked: a frame of the file against
+// its crc32c, or a chunk of the tier's chunk store against its sha256.
+func (bf *blobFile) chunk(dec *zstd.Decoder, i int, comp, dst []byte) (chunk, compOut, dstOut []byte, err error) {
+	if bf.ix.refs != nil {
+		return readRefChunk(dec, bf.root, bf.ix.refs[i], comp, dst)
+	}
+	return readChunk(dec, bf.f, bf.ix, i, comp, dst)
+}
+
+// Deduplicated reports whether the file is a deduplicated blob (format
+// version 2): its content is in the tier's chunk store.
+func (i Info) Deduplicated() bool { return i.Chunks > 0 }
+
+// openBlobFile opens one file as blob h on the tier whose root is root. A
+// missing file is reported with fs.ErrNotExist, a bad index with ErrCorrupt.
+func openBlobFile(root, path string, h Hash, tier Tier) (*blobFile, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -36,14 +52,18 @@ func openBlobFile(path string, h Hash, tier Tier) (*blobFile, error) {
 		f.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return &blobFile{f: f, ix: ix, path: path, info: Info{
+	info := Info{
 		Hash:           h,
 		Size:           ix.total,
 		CompressedSize: st.Size(),
 		ChunkSize:      int(ix.chunkSize),
 		Tier:           tier,
 		ModTime:        st.ModTime(),
-	}}, nil
+	}
+	if ix.refs != nil {
+		info.Chunks = len(ix.refs)
+	}
+	return &blobFile{f: f, ix: ix, path: path, root: root, info: info}, nil
 }
 
 // open resolves the tier of blob h: live first, then archive. A live copy
@@ -53,7 +73,7 @@ func (s *Store) open(h Hash) (*blobFile, error) {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidHash, string(h))
 	}
 	livePath := blobPath(s.live, h)
-	bf, liveErr := openBlobFile(livePath, h, TierLive)
+	bf, liveErr := openBlobFile(s.live, livePath, h, TierLive)
 	if liveErr == nil {
 		return bf, nil
 	}
@@ -64,7 +84,7 @@ func (s *Store) open(h Hash) (*blobFile, error) {
 		return nil, fmt.Errorf("blob %s: %w", h, liveErr)
 	}
 	arcPath := blobPath(s.archive, h)
-	bf, arcErr := openBlobFile(arcPath, h, TierArchive)
+	bf, arcErr := openBlobFile(s.archive, arcPath, h, TierArchive)
 	if arcErr == nil {
 		return bf, nil
 	}
@@ -163,7 +183,7 @@ func (r *reader) Read(p []byte) (int, error) {
 			return 0, fmt.Errorf("blob %s: %w", r.bf.info.Hash, err)
 		}
 		var err error
-		r.cur, r.comp, r.buf, err = readChunk(r.s.dec, r.bf.f, r.bf.ix, r.next, r.comp, r.buf)
+		r.cur, r.comp, r.buf, err = r.bf.chunk(r.s.dec, r.next, r.comp, r.buf)
 		if err != nil {
 			r.err = fmt.Errorf("blob %s (%s): %w", r.bf.info.Hash, r.bf.path, err)
 			return 0, r.err
@@ -208,16 +228,16 @@ func (s *Store) ReadRange(ctx context.Context, h Hash, off, n int64) ([]byte, In
 	out := make([]byte, 0, n)
 	comp, buf := s.getBuf(0), s.getBuf(int(min(ix.chunkSize, ix.total)))
 	defer func() { s.putBuf(comp); s.putBuf(buf) }()
-	for i := int(off / ix.chunkSize); int64(len(out)) < n; i++ {
+	for i := ix.chunkAt(off); int64(len(out)) < n; i++ {
 		if err := ctx.Err(); err != nil {
 			return nil, bf.info, fmt.Errorf("blob %s: read range: %w", h, err)
 		}
 		var chunk []byte
-		chunk, comp, buf, err = readChunk(s.dec, bf.f, ix, i, comp, buf)
+		chunk, comp, buf, err = bf.chunk(s.dec, i, comp, buf)
 		if err != nil {
 			return nil, bf.info, fmt.Errorf("blob %s (%s): %w", h, bf.path, err)
 		}
-		start := max(off-int64(i)*ix.chunkSize, 0)
+		start := max(off-ix.chunkStart(i), 0)
 		end := min(int64(len(chunk)), start+n-int64(len(out)))
 		out = append(out, chunk[start:end]...)
 	}
@@ -236,9 +256,9 @@ func (s *Store) Verify(ctx context.Context, h Hash) error {
 	return s.verifyOpen(ctx, bf)
 }
 
-// verifyPath verifies one file as blob h, whatever tier it is on.
-func (s *Store) verifyPath(ctx context.Context, path string, h Hash, tier Tier) (Info, error) {
-	bf, err := openBlobFile(path, h, tier)
+// verifyPath verifies one file as blob h, on the tier whose root is root.
+func (s *Store) verifyPath(ctx context.Context, root, path string, h Hash, tier Tier) (Info, error) {
+	bf, err := openBlobFile(root, path, h, tier)
 	if err != nil {
 		return Info{}, fmt.Errorf("blob %s: %w", h, err)
 	}
@@ -257,7 +277,7 @@ func (s *Store) verifyOpen(ctx context.Context, bf *blobFile) error {
 		}
 		var chunk []byte
 		var err error
-		chunk, comp, buf, err = readChunk(s.dec, bf.f, bf.ix, i, comp, buf)
+		chunk, comp, buf, err = bf.chunk(s.dec, i, comp, buf)
 		if err != nil {
 			return fmt.Errorf("blob %s (%s): %w", h, bf.path, err)
 		}

@@ -2,6 +2,7 @@ package blob
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,7 +23,70 @@ import (
 // If a readable copy of the blob already exists on either tier, the new copy
 // is discarded. ctx is checked between chunks; a Read that blocks is not
 // interrupted.
+//
+// Content longer than one chunk is stored deduplicated (D166): cut into
+// content-defined chunks, each kept once in the live chunk store, and the
+// blob file lists them. Shorter content, which could share nothing a whole
+// blob does not, is one self-contained file as before.
 func (s *Store) Put(ctx context.Context, r io.Reader) (Hash, int64, error) {
+	if s.flat {
+		return s.putFlat(ctx, r)
+	}
+	buf := s.getBuf(cdcMax)
+	defer s.putBuf(buf)
+	ch := newChunker(r, buf)
+	first, err := ch.next()
+	if err == io.EOF {
+		return s.putFlat(ctx, bytes.NewReader(nil))
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("blob: put: read content: %w", err)
+	}
+	head := append(s.getBuf(len(first)), first...)
+	defer s.putBuf(head)
+	second, err := ch.next()
+	if err == io.EOF {
+		return s.putFlat(ctx, bytes.NewReader(head))
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("blob: put: read content: %w", err)
+	}
+	s.gc.RLock()
+	defer s.gc.RUnlock()
+	w, err := s.writeRefs(ctx, [][]byte{head, second}, ch)
+	if err != nil {
+		return "", 0, fmt.Errorf("blob: put: %w", err)
+	}
+	renamed := false
+	defer func() {
+		if !renamed {
+			_ = os.Remove(w.tmp)
+		}
+		s.untrack(w.tmp)
+	}()
+	final := blobPath(s.live, w.h)
+	mu := s.lock(w.h)
+	mu.Lock()
+	defer mu.Unlock()
+	if usable(final, w.total) || (s.archive != "" && usable(blobPath(s.archive, w.h), w.total)) {
+		return w.h, w.total, nil
+	}
+	if err := mkdirBlobDir(final); err != nil {
+		return "", 0, fmt.Errorf("blob: put: %w", err)
+	}
+	if err := os.Rename(w.tmp, final); err != nil {
+		if usable(final, w.total) {
+			return w.h, w.total, nil
+		}
+		return "", 0, fmt.Errorf("blob: put: rename into place: %w", err)
+	}
+	renamed = true
+	syncDir(filepath.Dir(final))
+	return w.h, w.total, nil
+}
+
+// putFlat stores r as one self-contained file (format version 1).
+func (s *Store) putFlat(ctx context.Context, r io.Reader) (Hash, int64, error) {
 	tmp, f, err := s.createTemp(filepath.Join(s.live, tmpDir), "put")
 	if err != nil {
 		return "", 0, fmt.Errorf("blob: put: create temporary: %w", err)

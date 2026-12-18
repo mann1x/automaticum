@@ -18,7 +18,8 @@ type ArchiveReport struct {
 	Moved           int   // copied to the archive, verified there, freed on live
 	AlreadyArchived int   // a verified archive copy existed; only the live copy was freed
 	BytesMoved      int64 // compressed bytes copied to the archive
-	BytesFreed      int64 // compressed bytes removed from the live root
+	BytesFreed      int64 // compressed bytes removed from the live root, chunks included
+	ChunksFreed     int   // live chunks no live blob lists any more, removed
 	// Failed lists the blobs that could not be moved. Each is still
 	// readable from the live tier.
 	Failed []Failure
@@ -73,6 +74,14 @@ func (s *Store) ArchiveOlderThan(ctx context.Context, age time.Duration, now tim
 	if err != nil {
 		return rep, fmt.Errorf("blob: archive: %w", err)
 	}
+	// The live chunks no live blob lists any more, now on the archive.
+	if rep.Moved+rep.AlreadyArchived > 0 {
+		sw, err := s.sweepChunks(ctx)
+		rep.ChunksFreed, rep.BytesFreed = sw.Removed, rep.BytesFreed+sw.BytesRemoved
+		if err != nil {
+			rep.Failed = append(rep.Failed, Failure{Tier: TierLive, Path: filepath.Join(s.live, chunksDir), Err: fmt.Errorf("chunk sweep: %w", err)})
+		}
+	}
 	return rep, nil
 }
 
@@ -84,7 +93,7 @@ func (s *Store) prepareArchive() error {
 		return err
 	}
 	tmp := filepath.Join(s.archive, tmpDir)
-	for _, d := range []string{filepath.Join(s.archive, blobsDir), tmp} {
+	for _, d := range []string{filepath.Join(s.archive, blobsDir), filepath.Join(s.archive, chunksDir), tmp} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return fmt.Errorf("%w: %v", ErrArchiveUnavailable, err)
 		}
@@ -113,7 +122,7 @@ func (s *Store) archiveOne(ctx context.Context, h Hash, src string, st fs.FileIn
 	// Left on both tiers by an interrupted move, or archived and stored
 	// again since: free the live copy if the archive copy verifies.
 	if _, err := os.Stat(dst); err == nil {
-		if _, verr := s.verifyPath(ctx, dst, h, TierArchive); verr == nil {
+		if _, verr := s.verifyPath(ctx, s.archive, dst, h, TierArchive); verr == nil {
 			if err := s.removeLive(src); err != nil {
 				return err
 			}
@@ -124,6 +133,21 @@ func (s *Store) archiveOne(ctx context.Context, h Hash, src string, st fs.FileIn
 			return ctx.Err()
 		}
 		// The archive copy is damaged: replace it from the live one.
+	}
+
+	// A deduplicated blob needs its chunks in the archive's own chunk
+	// store first: the archive never reads the live one (D166).
+	var chunkBytes int64
+	if bf, err := openBlobFile(s.live, src, h, TierLive); err != nil {
+		return err
+	} else {
+		ix := bf.ix
+		bf.f.Close()
+		if ix.refs != nil {
+			if chunkBytes, err = s.copyChunks(ctx, ix); err != nil {
+				return fmt.Errorf("copy chunks to the archive: %w", err)
+			}
+		}
 	}
 
 	tmp, out, err := s.createTemp(filepath.Join(s.archive, tmpDir), "arc")
@@ -158,7 +182,7 @@ func (s *Store) archiveOne(ctx context.Context, h Hash, src string, st fs.FileIn
 	_ = os.Chtimes(tmp, st.ModTime(), st.ModTime())
 
 	// Verify what the destination holds, by reading it back.
-	if _, err := s.verifyPath(ctx, tmp, h, TierArchive); err != nil {
+	if _, err := s.verifyPath(ctx, s.archive, tmp, h, TierArchive); err != nil {
 		return fmt.Errorf("verify copy at destination: %w", err)
 	}
 	if err := s.callHook("verified"); err != nil {
@@ -171,7 +195,7 @@ func (s *Store) archiveOne(ctx context.Context, h Hash, src string, st fs.FileIn
 	// at the destination (Windows refusing to replace an open file) holds
 	// the same bytes; only then is a failed rename acceptable.
 	if err := os.Rename(tmp, dst); err != nil {
-		if _, verr := s.verifyPath(ctx, dst, h, TierArchive); verr != nil {
+		if _, verr := s.verifyPath(ctx, s.archive, dst, h, TierArchive); verr != nil {
 			return fmt.Errorf("rename into place on archive: %w", err)
 		}
 	} else {
@@ -185,7 +209,7 @@ func (s *Store) archiveOne(ctx context.Context, h Hash, src string, st fs.FileIn
 		return err
 	}
 	rep.Moved++
-	rep.BytesMoved += n
+	rep.BytesMoved += n + chunkBytes
 	rep.BytesFreed += st.Size()
 	return nil
 }

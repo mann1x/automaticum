@@ -28,7 +28,11 @@ func isHex(s string, n int) bool {
 // walkTier calls fn for everything under root's blobs directory, in hash
 // order. A root without a blobs directory is empty.
 func walkTier(ctx context.Context, root string, tier Tier, fn func(entry) error) error {
-	base := filepath.Join(root, blobsDir)
+	return walkDir(ctx, filepath.Join(root, blobsDir), tier, fn)
+}
+
+// walkDir walks one hash-named store directory, blobs or chunks.
+func walkDir(ctx context.Context, base string, tier Tier, fn func(entry) error) error {
 	l1, err := os.ReadDir(base)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -114,7 +118,7 @@ func (s *Store) Walk(ctx context.Context, fn func(Hash, Info) error) error {
 			if e.stray {
 				return nil
 			}
-			bf, err := openBlobFile(e.path, e.hash, e.tier)
+			bf, err := openBlobFile(root, e.path, e.hash, e.tier)
 			if err != nil {
 				if !errors.Is(err, fs.ErrNotExist) { // gone: archived or replaced meanwhile
 					bad = append(bad, fmt.Errorf("blob %s (%s tier): %w", e.hash, e.tier, err))
@@ -169,7 +173,7 @@ func (s *Store) Check(ctx context.Context) (CheckReport, error) {
 				rep.StrayFiles = append(rep.StrayFiles, e.path)
 				return nil
 			}
-			info, err := s.verifyPath(ctx, e.path, e.hash, tier)
+			info, err := s.verifyPath(ctx, root, e.path, e.hash, tier)
 			switch {
 			case err == nil:
 				if tier == TierLive {

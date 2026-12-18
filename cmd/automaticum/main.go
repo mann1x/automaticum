@@ -105,6 +105,7 @@ const usage = `usage: automaticum <noun> <verb> [flags] [arguments]
   stub serve --script F         a scripted model server, for trying the harness without a GPU
   legacy import                 import the old harness's corpus (spec 100)
   store check                   verify every blob and every blob reference
+  store cat <hash>              a blob's content, deduplicated or not (D166); talks to the daemon
 
 Exit codes: 0 done; 1 done with a failing answer, or an error; 2 wrong arguments;
 3 the daemon refused; 6 the daemon does not answer; 7 the daemon does not know
@@ -195,6 +196,7 @@ func main() {
 		"run identify":         runPost("identify", "where and on what it ran is now in the record, marked as added later"),
 		"legacy import":        legacyImport,
 		"store check":          storeCheck,
+		"store cat":            storeCat,
 		"arm validate":         armValidate,
 		"arm show":             armShow,
 		"arm diff":             armDiff,

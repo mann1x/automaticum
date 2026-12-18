@@ -55,7 +55,10 @@ type Daemon struct {
 	Blobs BlobReader
 	// Archiver moves old blobs to the archive tier (080 §5); nil when the
 	// installation archives nothing.
-	Archiver   Archiver
+	Archiver Archiver
+	// Deduper converts the blobs stored before deduplication and sweeps
+	// unlisted chunks (D166); nil when the store has none to do.
+	Deduper    Deduper
 	Runner     Runner
 	Containers Containers
 	// Repo is the checkout with tasks/ and images/; arms and models are the
@@ -484,6 +487,7 @@ func (d *Daemon) Serve(ctx context.Context) {
 	go d.keep(canary, "the campaigns", d.campaignLoop)
 	go d.keep(canary, "the heartbeat", d.heartbeatLoop)
 	go d.keep(canary, "the archive", d.archiveLoop)
+	go d.keep(canary, "the dedup", d.dedupLoop)
 	go d.keep(canary, "the forwards", d.forwardLoop)
 	for {
 		d.mu.Lock()
