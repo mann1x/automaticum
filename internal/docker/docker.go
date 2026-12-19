@@ -443,6 +443,25 @@ func (c *Client) Remove(ctx context.Context, id string) error {
 	return err
 }
 
+// ImageRemove removes an image by its ID, and the untagged images under it
+// that nothing else needs. It never forces: the engine refuses (409) an
+// image a container uses, running or stopped, or one another tag still
+// names. An image already gone is not an error.
+func (c *Client) ImageRemove(ctx context.Context, id string) error {
+	err := c.json(ctx, "DELETE", "/images/"+url.PathEscape(id), nil, nil, nil)
+	if IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+// IsConflict reports whether err is the engine refusing because something
+// still uses the object (409).
+func IsConflict(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusConflict
+}
+
 // CopyOut copies the directory p of a container into the existing host
 // directory dst: what is under p is under dst. Files, directories and links
 // are copied, links as links; nothing is written outside dst, whatever the

@@ -78,6 +78,7 @@ func imageBuild(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("image build", flag.ExitOnError)
 	p := addPlace(fs)
 	dry := fs.Bool("dry-run", false, "say which images would be built, from which Dockerfile; build nothing")
+	keep := fs.Bool("keep-old", false, "keep the image each tag named before the build; by default it is removed once the builds are done")
 	rest := parse(fs, args)
 	l, err := p.local()
 	if err != nil {
@@ -99,6 +100,12 @@ func imageBuild(ctx context.Context, args []string) error {
 		ID    string `json:"id"`
 	}
 	var done []built
+	var replaced []string // the image each built tag named before, in build order
+	defer func() {
+		if !*keep {
+			dropReplaced(ctx, engine.ImageRemove, replaced, os.Stderr)
+		}
+	}()
 	for _, name := range names {
 		file := "images/base/Dockerfile"
 		opts := docker.BuildOptions{Tag: daemon.LaneImage(nil)}
@@ -114,10 +121,14 @@ func imageBuild(ctx context.Context, args []string) error {
 			done = append(done, built{Image: name, Tag: opts.Tag, ID: "(dry run) " + file})
 			continue
 		}
+		before, err := engine.ImageInspect(ctx, opts.Tag)
+		if err != nil && !docker.IsNotFound(err) {
+			return err
+		}
 		pr, pw := io.Pipe()
 		go func() { pw.CloseWithError(buildContext(root, pw)) }()
 		fmt.Fprintf(os.Stderr, "building %s\n", opts.Tag)
-		err := engine.ImageBuild(ctx, pr, opts, os.Stderr)
+		err = engine.ImageBuild(ctx, pr, opts, os.Stderr)
 		pr.Close()
 		if err != nil {
 			return fmt.Errorf("image %s: %w", name, err)
@@ -125,6 +136,9 @@ func imageBuild(ctx context.Context, args []string) error {
 		im, err := engine.ImageInspect(ctx, opts.Tag)
 		if err != nil {
 			return err
+		}
+		if before.ID != "" && before.ID != im.ID {
+			replaced = append(replaced, before.ID)
 		}
 		done = append(done, built{name, opts.Tag, im.ID})
 		if !*p.json {
@@ -135,6 +149,24 @@ func imageBuild(ctx context.Context, args []string) error {
 		return printJSON(done)
 	}
 	return nil
+}
+
+// dropReplaced removes the images a build replaced, newest first, so a
+// layer goes before the base it was built on (an engine that tracks parents
+// refuses a parent while a child is there). Nothing is forced: an image a
+// container uses, or that another tag still names, is kept and said so. A
+// failure is reported and never fails the build, which has succeeded.
+func dropReplaced(ctx context.Context, rm func(context.Context, string) error, ids []string, w io.Writer) {
+	for i := len(ids) - 1; i >= 0; i-- {
+		switch err := rm(ctx, ids[i]); {
+		case err == nil:
+			fmt.Fprintf(w, "removed the replaced image %s\n", short(strings.TrimPrefix(ids[i], "sha256:")))
+		case docker.IsConflict(err):
+			fmt.Fprintf(w, "kept the replaced image %s: %v\n", short(strings.TrimPrefix(ids[i], "sha256:")), err)
+		default:
+			fmt.Fprintf(w, "could not remove the replaced image %s: %v\n", short(strings.TrimPrefix(ids[i], "sha256:")), err)
+		}
+	}
 }
 
 func imageLs(ctx context.Context, args []string) error {

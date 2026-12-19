@@ -238,3 +238,49 @@ func TestNotMounts(t *testing.T) {
 		}
 	}
 }
+
+// ImageRemove takes an unused image away, refuses one a container uses
+// (409, IsConflict) and is quiet about one already gone.
+func TestImageRemove(t *testing.T) {
+	c := engine(t)
+	ctx := context.Background()
+	if _, err := c.ImageInspect(ctx, testImage); err != nil {
+		if err := c.ImagePull(ctx, testImage, nil); err != nil {
+			t.Skipf("cannot pull %s: %v", testImage, err)
+		}
+	}
+	var ctxTar bytes.Buffer
+	tw := tar.NewWriter(&ctxTar)
+	df := "FROM " + testImage + "\nLABEL automaticum.test=" + time.Now().Format("150405.000000000") + "\n"
+	tw.WriteHeader(&tar.Header{Name: "Dockerfile", Mode: 0o644, Size: int64(len(df))})
+	tw.Write([]byte(df))
+	tw.Close()
+	tag := "automaticum-test-remove:1"
+	if err := c.ImageBuild(ctx, &ctxTar, BuildOptions{Tag: tag, Network: "none"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	im, err := c.ImageInspect(ctx, tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := c.Create(ctx, Spec{Image: im.ID, Cmd: []string{"true"}, Network: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ImageRemove(ctx, im.ID); !IsConflict(err) {
+		c.Remove(ctx, id)
+		t.Fatalf("an image a container uses: %v, want a conflict", err)
+	}
+	if err := c.Remove(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ImageRemove(ctx, im.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ImageInspect(ctx, im.ID); !IsNotFound(err) {
+		t.Fatalf("the image is still there: %v", err)
+	}
+	if err := c.ImageRemove(ctx, im.ID); err != nil {
+		t.Fatalf("an image already gone: %v", err)
+	}
+}

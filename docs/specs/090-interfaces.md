@@ -1,6 +1,6 @@
 # 090 — Interfaces
 
-**Status:** draft 0.41, 2026-12-18.
+**Status:** draft 0.42, 2026-12-19.
 
 One API, four ways in. Everything the dashboard can do, the CLI and the API can
 do; everything the CLI can do, the MCP server can do.
@@ -73,6 +73,13 @@ blob's content to stdout through `GET /v1/blobs/{hash}`. A deduplicated
 blob's file holds only the list of its chunks, so this, not `zstd -d`, reads
 it outside the daemon; the CLI never opens the store itself, which would
 remove the daemon's writes in progress.
+
+**Built on 2026-12-19:** `automaticum image build` removes, once its builds
+are done, the image each rebuilt tag named before, newest first so a layer
+goes before the base it was built on. Nothing is forced: an image a
+container uses, or that another tag still names, is kept and said so on
+stderr. `--keep-old` keeps them all. Before this, every rebuild left the old
+images untagged (about 20 GB on one lane host).
 
 **Built on 2026-11-04 (D140, D141):** `task pin [--write] <suite/task |
 dir>` builds each artefact of a task whatever it pins, an empty `sha256`
